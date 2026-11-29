@@ -1,6 +1,6 @@
 <!-- pulse:start -->
 <p align="center">
-  <img src="assets/profile.svg" width="100%" alt="Hyun, software engineer building the pulse ecosystem: Pulse, Explorer, Sync, Track, Connect and Stash. Pulse of the day, 2026-11-28: Pulse-Explorer 5 commits this week" />
+  <img src="assets/profile.svg" width="100%" alt="Hyun, software engineer building the pulse ecosystem: Pulse, Explorer, Sync, Track, Connect and Stash. Pulse of the day, 2026-11-29: Pulse-Explorer 1 commit this week" />
 </p>
 <!-- pulse:end -->
 
