@@ -58,7 +58,8 @@ def window(path, cmd, rows, label, loop=LOOP, bare=False):
     W, PAD, TOP = 1200, 28, (0 if bare else 40)
     LOOP = loop
     prompt = 'hyun@pulse:~$ '
-    H = TOP + (6 if bare else 26) + (len(rows) + 2) * LH + (6 if bare else 18)
+    PT, PB = (12, 26) if bare else (26, 18)   # top / bottom padding; bare sits under a section label
+    H = TOP + PT + (len(rows) + 2) * LH + PB
     t_type, t_print, t_hold = 0.06, 0.12, 0.70   # fractions of LOOP
 
     def kf(name, on_at, off_at=0.94):
@@ -69,7 +70,7 @@ def window(path, cmd, rows, label, loop=LOOP, bare=False):
            '.cur{animation:blink 1s steps(1) infinite}@keyframes blink{50%{opacity:0}}',
            '@media (prefers-reduced-motion:reduce){*{animation:none!important;opacity:1!important}}']
     body = []
-    y0 = TOP + (6 if bare else 26) + LH * 0.75
+    y0 = TOP + PT + LH * 0.75
 
     # prompt + typed command
     body.append(f'<text x="{PAD}" y="{y0:.1f}" fill="{DIM}">{html.escape(prompt)}</text>')

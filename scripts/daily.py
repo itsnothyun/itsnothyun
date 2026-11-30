@@ -54,6 +54,7 @@ ver = hashlib.sha256(open(profile, 'rb').read()).hexdigest()[:10]
 summary = '; '.join(f'{n} {c} commit{"s" * (c != 1)} this week' for n, _, c in recent if c) or 'a quiet week'
 block = (f'<p align="center">\n  <img src="assets/profile.svg?v={ver}" width="100%" '
          'alt="Hyun, software engineer building the Pulse ecosystem: Pulse, Explorer, Sync, Track, Connect and Stash. '
+         'Email prexcaangay@gmail.com, Instagram and Threads @prxcyng. '
          f'Pulse of the day, {now:%Y-%m-%d}: {summary}" />\n</p>')
 
 readme_path = os.path.join(ROOT, 'README.md')

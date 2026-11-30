@@ -115,7 +115,7 @@ def banner(path, word, lines, W=1200, CH=14, s=2, tag='', badge='', pad_top=None
     open(path, 'w', encoding='utf8').write('\n'.join(out))
 
 def card(path, word, sub, meta):
-    banner(path, word, [(sub, MID, 15), (meta, DIM, 12)], W=600, CH=9, s=1, pad_top=3, pad_bot=2, type_first=False, rows=9)  # fixed height so cards side by side line up
+    banner(path, word, [(sub, MID, 15), (meta, DIM, 12)], W=600, CH=9, s=1, pad_top=3, pad_bot=3, type_first=False, rows=9)  # fixed height so cards side by side line up
 
 def heartbeat(path, W=1200, H=100):
     mid = 56; pts = []; x = 0

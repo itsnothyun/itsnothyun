@@ -6,6 +6,7 @@
 import html, itertools, os, re, tempfile
 
 import gen
+import icons
 import term
 
 W = 1200
@@ -13,6 +14,11 @@ BG, BAR, ON, MID, DIM, OFF, LINE = term.BG, term.BAR, term.ON, term.MID, term.DI
 FONT = term.FONT
 TOP = 40          # title bar
 LABEL = 44        # section label strip
+PAD = 28          # breathing room at the bottom of a section
+
+# shown under the name; GitHub renders the SVG through <img>, so these are labels, not links
+SOCIALS = [('gmail', 'prexcaangay@gmail.com'), ('instagram', '@prxcyng'), ('threads', '@prxcyng')]
+ICON, ICON_GAP, SOCIAL_GAP, SOCIAL_FS = 30, 10, 44, 14
 
 CARDS = [
     ('Pulse', "your machine's vitals, in pixels", 'macos · windows · linux'),
@@ -86,12 +92,29 @@ def label(y, text, right=''):
     return out
 
 
+def socials(y, read):
+    # one centred row: [icon] handle   [icon] handle   [icon] handle
+    cw = SOCIAL_FS * 0.6
+    widths = [ICON + ICON_GAP + len(t) * cw for _, t in SOCIALS]
+    x = W / 2 - (sum(widths) + SOCIAL_GAP * (len(SOCIALS) - 1)) / 2
+    out = []
+    for (name, text), w in zip(SOCIALS, widths):
+        img, _ = embed(read(f'social-{name}.svg'), x, y, ICON); out.append(img)
+        out.append(f'<text x="{x + ICON + ICON_GAP:.1f}" y="{y + ICON / 2 + SOCIAL_FS * 0.35:.1f}" fill="{MID}" '
+                   f'textLength="{len(text) * cw:.1f}" style="font-size:{SOCIAL_FS}px">{html.escape(text)}</text>')
+        x += w + SOCIAL_GAP
+    return out
+
+
 def build(path, now, recent, releases, phase):
     tmp = tempfile.mkdtemp()
     p = lambda n: os.path.join(tmp, n)
     gen.PHASE = phase * 0.37
     gen.banner(p('header.svg'), 'HYUN', [('quiet, local-first tools for your desktop, servers and team', MID, 17),
-                                         ('rust · swift · c# · typescript · react · tauri', DIM, 13)], pad_top=2)
+                                         ('rust · swift · c# · typescript · react · tauri', DIM, 13)],
+               pad_top=2, pad_bot=0, type_first=False)
+    for i, (name, _) in enumerate(SOCIALS):
+        icons.tile(p(f'social-{name}.svg'), icons.ICONS[name], delay=i * 0.6)
     for word, sub, meta in CARDS:
         gen.card(p(f'card-{word}.svg'), word, sub, meta)
     term.whoami(p('whoami.svg'), bare=True)
@@ -99,7 +122,8 @@ def build(path, now, recent, releases, phase):
     read = lambda n: open(p(n), encoding='utf8').read()
 
     body, y = [], TOP
-    img, h = embed(read('header.svg'), 0, y); body.append(img); y += h
+    img, h = embed(read('header.svg'), 0, y); body.append(img); y += h + 10
+    body += socials(y, read); y += ICON + PAD + 6
 
     body += label(y, 'WHOAMI'); y += LABEL
     img, h = embed(read('whoami.svg'), 0, y); body.append(img); y += h
