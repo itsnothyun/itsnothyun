@@ -1,6 +1,6 @@
 # Daily beat: shifts the header's ASCII field to today's phase and rewrites the
 # activity block in README.md from public GitHub data. Run by .github/workflows/daily.yml.
-import datetime as dt, hashlib, json, os, re, sys, urllib.request
+import datetime as dt, glob, hashlib, json, os, re, shutil, sys, urllib.request
 
 USER = 'itsnothyun'
 RELEASE_REPOS = ['Pulse', 'Pulse-Explorer', 'Stash']
@@ -48,11 +48,16 @@ sys.path.insert(0, HERE)
 import compose
 profile = os.path.join(ROOT, 'assets', 'profile.svg')
 compose.build(profile, now, recent, releases, day)
-# GitHub's image proxy caches by URL; a content hash in the query makes every new image a new URL
+# raw.githubusercontent.com caches each path for 5 minutes and GitHub's raw redirect drops any
+# ?query, so the README points at a copy named by content hash: a new image is a new path.
+# Same bytes as profile.svg, so git stores one blob; profile.svg stays for outside links.
 ver = hashlib.sha256(open(profile, 'rb').read()).hexdigest()[:10]
+for old in glob.glob(os.path.join(ROOT, 'assets', 'profile-*.svg')):
+    os.remove(old)
+shutil.copyfile(profile, os.path.join(ROOT, 'assets', f'profile-{ver}.svg'))
 
 summary = '; '.join(f'{n} {c} commit{"s" * (c != 1)} this week' for n, _, c in recent if c) or 'a quiet week'
-block = (f'<p align="center">\n  <img src="assets/profile.svg?v={ver}" width="100%" '
+block = (f'<p align="center">\n  <img src="assets/profile-{ver}.svg" width="100%" '
          'alt="Hyun, software engineer building the Pulse ecosystem: Pulse, Explorer, Sync, Track, Connect and Stash. '
          'Email prexcaangay@gmail.com, Instagram and Threads @prxcyng. '
          f'Pulse of the day, {now:%Y-%m-%d}: {summary}" />\n</p>')
