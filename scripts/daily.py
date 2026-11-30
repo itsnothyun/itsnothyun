@@ -1,6 +1,6 @@
 # Daily beat: shifts the header's ASCII field to today's phase and rewrites the
 # activity block in README.md from public GitHub data. Run by .github/workflows/daily.yml.
-import datetime as dt, json, os, re, sys, urllib.request
+import datetime as dt, hashlib, json, os, re, sys, urllib.request
 
 USER = 'itsnothyun'
 RELEASE_REPOS = ['Pulse', 'Pulse-Explorer', 'Stash']
@@ -46,10 +46,13 @@ releases.sort(key=lambda r: r[2], reverse=True)
 
 sys.path.insert(0, HERE)
 import compose
-compose.build(os.path.join(ROOT, 'assets', 'profile.svg'), now, recent, releases, day)
+profile = os.path.join(ROOT, 'assets', 'profile.svg')
+compose.build(profile, now, recent, releases, day)
+# GitHub's image proxy caches by URL; a content hash in the query makes every new image a new URL
+ver = hashlib.sha256(open(profile, 'rb').read()).hexdigest()[:10]
 
 summary = '; '.join(f'{n} {c} commit{"s" * (c != 1)} this week' for n, _, c in recent if c) or 'a quiet week'
-block = ('<p align="center">\n  <img src="assets/profile.svg" width="100%" '
+block = (f'<p align="center">\n  <img src="assets/profile.svg?v={ver}" width="100%" '
          'alt="Hyun, software engineer building the Pulse ecosystem: Pulse, Explorer, Sync, Track, Connect and Stash. '
          f'Pulse of the day, {now:%Y-%m-%d}: {summary}" />\n</p>')
 
