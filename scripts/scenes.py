@@ -57,7 +57,11 @@ def _in_poly(x, y, pts):
 
 
 def _fish_frame(t):
-    """t in [0,1): one phase of the fin wave. Returns {(cx, cy): (cls, coverage)}."""
+    """t in [0,1): one tail-beat. Returns {(cx, cy): (cls, coverage)}.
+
+    Carangiform swimming: a travelling wave runs head to tail along the spine with a
+    quadratic amplitude envelope (head almost still, tail swinging most); fins and the fan
+    tail ride that wave and add their own lagging flutter (follow-through)."""
     w = 2 * math.pi * t
     shapes = []   # (cls, test) painted in order, later wins
     # fan tail: rays from the tail root, spread to the left, waving along their length
@@ -65,29 +69,28 @@ def _fish_frame(t):
     rays = 11
     for i in range(rays):
         a0 = math.radians(112 + i * (136 / (rays - 1)))
-        ln = 11.0 + 2.2 * math.sin(i * 2.3) + 0.9 * math.sin(w + i * 0.9) - 2.0 * abs(i - rays / 2) / rays
-        pts_l, pts_r = [], []
-        for s in range(9):
-            f = s / 8
-            ang = a0 + 0.32 * f * math.sin(w - f * 2.6 + i * 0.55)
+        ln = 11.0 + 2.2 * math.sin(i * 2.3) + 0.9 * math.sin(w - 1.2 + i * 0.9) - 2.0 * abs(i - rays / 2) / rays
+        pts_l, pts_r, streak = [], [], []
+        for s_ in range(9):
+            f = s_ / 8
+            ang = a0 + 0.30 * f * math.sin(w - 1.5 - f * 2.6 + i * 0.35)   # lags the body wave
             r = f * ln
             px, py = root[0] + r * math.cos(ang), root[1] - r * math.sin(ang)
             hw = 0.35 + 0.8 * f ** 0.8 * (1 - 0.5 * f ** 4)   # widens, then frays at the fringe
             nx, ny = math.sin(ang), math.cos(ang)
             pts_l.append((px + nx * hw, py + ny * hw)); pts_r.append((px - nx * hw, py - ny * hw))
+            if s_: streak.append((root[0] + r * 0.8 * math.cos(ang), root[1] - r * 0.8 * math.sin(ang)))
         poly = pts_l + pts_r[::-1]
         shapes.append((WHITE, lambda x, y, p=poly: _in_poly(x, y, p)))
-        streak = [(root[0] + f / 8 * ln * 0.8 * math.cos(a0 + 0.32 * f / 8 * math.sin(w - f / 8 * 2.6 + i * .55)),
-                   root[1] - f / 8 * ln * 0.8 * math.sin(a0 + 0.32 * f / 8 * math.sin(w - f / 8 * 2.6 + i * .55))) for f in range(1, 9)]
         shapes.append((PEACH, lambda x, y, s=streak: any((x - sx) ** 2 + (y - sy) ** 2 < 0.28 for sx, sy in s)))
-    # dorsal fin, swaying at the tip
-    tip = (16.0 + 1.6 * math.sin(w + 1.0), -0.2 + 0.4 * math.cos(w))
-    dors = [(14.0, 8.0), (14.6, 3.0), tip, (19.5, 2.4 + 0.5 * math.sin(w + .4)), (22.0, 7.5)]
+    # dorsal fin, swaying at the tip a beat behind the body
+    tip = (16.0 + 1.4 * math.sin(w - 0.9), -0.2 + 0.4 * math.cos(w - 0.9))
+    dors = [(14.0, 8.0), (14.6, 3.0), tip, (19.5, 2.4 + 0.5 * math.sin(w - .5)), (22.0, 7.5)]
     shapes.append((WHITE, lambda x, y: _in_poly(x, y, dors)))
     shapes.append((PEACH, lambda x, y: _in_poly(x, y, dors) and y < 5.0))
-    # lower fins, two lobes trailing and swinging
-    for bx, ln, ph in ((15.5, 7.5, 0.0), (21.0, 5.5, 1.8)):
-        sw = 1.8 * math.sin(w + ph)
+    # lower fins, two lobes trailing and swinging out of phase
+    for bx, ln, ph in ((15.5, 7.5, -1.1), (21.0, 5.5, 0.6)):
+        sw = 1.6 * math.sin(w + ph)
         lobe = [(bx - 1.2, 15.0), (bx + 1.4, 15.0), (bx + 0.2 + sw * .6, 15.0 + ln * .55),
                 (bx + 0.6 + sw, 15.0 + ln), (bx - 0.9 + sw * 1.2, 15.0 + ln - 0.4), (bx - 1.0 + sw * .5, 15.0 + ln * .5)]
         shapes.append((WHITE, lambda x, y, p=lobe: _in_poly(x, y, p)))
@@ -99,13 +102,18 @@ def _fish_frame(t):
     shapes.append((ORANGE, lambda x, y: _in_ellipse(x, y, 27.6, 12.0, 1.4, 1.6)))   # snout
     shapes.append((EYE, lambda x, y: _in_ellipse(x, y, 25.2, 10.6, 0.95, 1.0)))
 
+    def wave(x):
+        s_ = min(1.25, max(0.0, (27.5 - x) / 27.5))          # 0 at the snout, 1 at the tail tip
+        return (0.08 + 0.35 * s_ + 1.25 * s_ * s_) * math.sin(w - 2 * math.pi * 0.85 * s_)
+
     out, SS = {}, 4
-    for cy in range(FH):
-        for cx in range(FW):
+    for cx in range(FW):
+        lat = [wave(cx + (sx + .5) / SS) for sx in range(SS)]
+        for cy in range(FH):
             hits = {}
             for sy in range(SS):
                 for sx in range(SS):
-                    x, y = cx + (sx + .5) / SS, cy + (sy + .5) / SS
+                    x, y = cx + (sx + .5) / SS, cy + (sy + .5) / SS - lat[sx]
                     c = 0
                     for cls, test in shapes:
                         if test(x, y): c = cls
@@ -117,25 +125,47 @@ def _fish_frame(t):
     return out
 
 
-TILE_FILL = {WHITE: ['#ecebe4', '#e2e0d8', '#f3f2ec'], PEACH: ['#f0c39c', '#eab48a'],
-             ORANGE: ['#ec6a2c', '#f07a36', '#e35f25'], DEEP: ['#d9521f', '#cf4a1b'], EYE: ['#111111']}
-GLYPH = {ORANGE: ('%$XS#&', '#9c3a14'), DEEP: ('%$X#', '#8a2f10'), PEACH: ('%:+', '#c4855a')}
-SPECKS = ['#e58fb5', '#8fcf9c', '#8fb2e5', '#c7a0e8', '#9a9a94']
+# Each species maps the shape classes to tile colours: fills, soft-edge fill, glyphs on top.
+SPECIES = {
+    'goldfish': {
+        'fill': {WHITE: ['#ecebe4', '#e2e0d8', '#f3f2ec'], PEACH: ['#f0c39c', '#eab48a'],
+                 ORANGE: ['#ec6a2c', '#f07a36', '#e35f25'], DEEP: ['#d9521f', '#cf4a1b'], EYE: ['#111111']},
+        'edge': {WHITE: '#8e8d87', PEACH: '#9a7a62', ORANGE: '#9a4a26', DEEP: '#8a3f1e'},
+        'glyph': {ORANGE: ('%$XS#&', '#9c3a14'), DEEP: ('%$X#', '#8a2f10'), PEACH: ('%:+', '#c4855a')},
+        'specks': ['#e58fb5', '#8fcf9c', '#8fb2e5', '#c7a0e8', '#9a9a94'],
+    },
+    # a cobalt-and-ice fantail: reads cool against the warm pair and the near-black water
+    'bluefin': {
+        'fill': {WHITE: ['#bfeaf5', '#a9e1f0', '#d3f2f8'], PEACH: ['#4f8ff0', '#5c9cf4'],
+                 ORANGE: ['#2f63e6', '#3a6ff0', '#2657d6'], DEEP: ['#1d3fae', '#1a389c'], EYE: ['#0a0a14']},
+        'edge': {WHITE: '#4f7f8c', PEACH: '#2f5596', ORANGE: '#22408f', DEEP: '#172d70'},
+        'glyph': {ORANGE: ('%$XS#&', '#13286e'), DEEP: ('%$X#', '#0d1d55'), PEACH: ('%:+', '#24509e')},
+        'specks': ['#ffffff', '#7fe0e8', '#9fb8ff', '#e0f7ff'],
+    },
+}
 
 
-def _render_fish(frame, cell, rnd):
+def _tile_rand(cx, cy, k):
+    # stable per tile, so the glyph texture does not shimmer from frame to frame
+    v = (cx * 73856093 ^ cy * 19349663 ^ k * 83492791) & 0xffffff
+    return v / 0xffffff
+
+
+def _render_fish(frame, cell, sp):
     by_fill, glyphs = {}, {}
     for (cx, cy), (cls, cov) in sorted(frame.items()):
         x, y = cx * cell, cy * cell
-        fill = rnd.choice(TILE_FILL[cls])
+        fills = sp['fill'][cls]
+        fill = fills[int(_tile_rand(cx, cy, 1) * len(fills)) % len(fills)]
         if cov < 0.6 and cls != EYE:    # soft edge: a dimmer tile
-            fill = {WHITE: '#8e8d87', PEACH: '#9a7a62', ORANGE: '#9a4a26', DEEP: '#8a3f1e'}[cls]
+            fill = sp['edge'][cls]
         by_fill.setdefault(fill, []).append(f'M{x} {y}h{cell - 1}v{cell - 1}h-{cell - 1}z')
-        ch, col = None, None
-        if cls in GLYPH and rnd.random() < 0.85:
-            chars, col = GLYPH[cls]; ch = rnd.choice(chars)
-        elif cls == WHITE and rnd.random() < 0.07:
-            ch, col = rnd.choice('@#%*'), rnd.choice(SPECKS)
+        ch, col, r = None, None, _tile_rand(cx, cy, 2)
+        if cls in sp['glyph'] and r < 0.85:
+            chars, col = sp['glyph'][cls]; ch = chars[int(_tile_rand(cx, cy, 3) * len(chars)) % len(chars)]
+        elif cls == WHITE and r < 0.07:
+            ch = '@#%*'[int(_tile_rand(cx, cy, 4) * 4) % 4]
+            col = sp['specks'][int(_tile_rand(cx, cy, 5) * len(sp['specks'])) % len(sp['specks'])]
         if ch:
             glyphs.setdefault((col, y), []).append((x, ch))
     out = [f'<path fill="{f}" d="{"".join(d)}"/>' for f, d in by_fill.items()]
@@ -147,50 +177,111 @@ def _render_fish(frame, cell, rnd):
     return ''.join(out)
 
 
-def goldfish(W, H, keep=(), cell=10, period=26.0, nframes=10, fin=1.7, seed=7):
+def _smooth(u):
+    return u * u * (3 - 2 * u)
+
+
+def _crossing(W, H, y0, y1, arc, wob, direction, frac, speedwob=0.18):
+    """A pass across the water: eased in and out, arcing from y0 to y1 with a slow wobble.
+    Returns pos(t) for t in [0,1) of the fish's own period; after frac it rests off-screen."""
+    span = W + 2 * FW * 10 * 0.6
+
+    def pos(t):
+        if t > frac:
+            u = 1.0
+        else:
+            u = t / frac
+            u = u + speedwob * math.sin(2 * math.pi * u) / (2 * math.pi)   # surges and glides
+        x = -span / 2 + u * span + W / 2
+        if direction < 0: x = W - x
+        y = y0 + (y1 - y0) * _smooth(u) - arc * math.sin(math.pi * u) + wob * math.sin(2 * math.pi * u * 2.0)
+        return x, y, (1 if direction > 0 else -1)
+    return pos
+
+
+def _uturn(W, H, frac=0.78):
+    """Swims in from the left low, slows into a banked U-turn at ~70% across, glides back out
+    along the top. The turn is a horizontal squash through zero, read as the body rolling."""
+    span = W * 0.72 + FW * 10 * 0.6
+
+    def pos(t):
+        if t > frac: t = frac
+        u = t / frac
+        if u < 0.42:                      # outbound, easing down into the turn
+            v = _smooth(u / 0.42)
+            x = -FW * 6 + v * span; y = H * 0.66 - 18 * math.sin(math.pi * v); sx = 1
+        elif u < 0.58:                    # the turn: arc upward while the body rolls over
+            v = (u - 0.42) / 0.16
+            a = math.pi * v
+            x = -FW * 6 + span + 46 * math.sin(a); y = H * 0.66 - (H * 0.36) * (1 - math.cos(a)) / 2
+            sx = math.cos(a)
+        else:                             # homeward along the top, picking up speed
+            v = (u - 0.58) / 0.42
+            v = v * v * (2 - v) if v < 1 else 1
+            x = -FW * 6 + span - v * (span + FW * 8); y = H * 0.30 + 14 * math.sin(math.pi * v * 1.5); sx = -1
+        return x, y, sx
+    return pos
+
+
+def goldfish(W, H, keep=(), cell=10, nframes=16, seed=7):
     rnd = random.Random(seed)
     frames = [_fish_frame(k / nframes) for k in range(nframes)]
-    css, fr = frames_css('fin', nframes, fin)
+    css = [f'.fin{{opacity:0;animation:fin 1s step-end infinite}}@keyframes fin{{0%{{opacity:1}}{100 / nframes:.3f}%,100%{{opacity:0}}}}']
     body = ['<defs>']
-    for k, f in enumerate(frames):
-        body.append(f'<g id="fish{k}">{_render_fish(f, cell, rnd)}</g>')
+    for name in ('goldfish', 'bluefin'):
+        for k, f in enumerate(frames):
+            body.append(f'<g id="{name}{k}">{_render_fish(f, cell, SPECIES[name])}</g>')
     body.append('</defs>')
 
-    cols, rows = int(W // cell), int(H // cell)
+    # (name, species, path, period s, tail-beat s, depth scale, opacity, start offset s)
+    FISH = [
+        ('fa', 'goldfish', _crossing(W, H, H * .28, H * .42, 26, 10, 1, .62), 30.0, 1.15, 1.00, 1.0, 0.0),
+        ('fb', 'goldfish', _crossing(W, H, H * .70, H * .55, -18, 8, -1, .70), 37.0, 1.45, 0.80, .78, 14.0),
+        ('fc', 'bluefin', _uturn(W, H), 43.0, 0.95, 0.88, 1.0, 6.0),
+    ]
+    half_w, half_h = FW * cell / 2, FH * cell / 2
+    for name, sp, pos, period, beat, depth, op, start in FISH:
+        n, kf = int(period * 4), []        # four keyframes a second; the browser interpolates between
+        prev = pos(0)
+        for i in range(n + 1):
+            t = i / n
+            x, y, sx = pos(t)
+            nx, ny, _ = pos(min(1, t + 1 / n))
+            dx, dy = (nx - x), (ny - y)
+            head = 0.0 if abs(dx) < 1e-6 else math.degrees(math.atan2(dy, abs(dx)))
+            head = max(-16, min(16, head)) * (1 if sx >= 0 else -1)
+            sc = depth * (1 + 0.04 * math.sin(2 * math.pi * t * 2))   # breathes slightly in depth
+            kf.append(f'{t * 100:.2f}%{{transform:translate({x:.1f}px,{y:.1f}px) rotate({head:.1f}deg) scale({sx * sc:.3f},{sc:.3f})}}')
+        css.append(f'.{name}{{animation:{name} {period}s linear -{start}s infinite}}@keyframes {name}{{{"".join(kf)}}}')
+        uses = ''.join(f'<use href="#{sp}{k}" class="fin" style="animation-duration:{beat}s;'
+                       f'animation-delay:-{beat * ((nframes - k) % nframes) / nframes:.3f}s"/>' for k in range(nframes))
+        body.append(f'<g class="{name}" opacity="{op}"><g transform="translate({-half_w},{-half_h})">{uses}</g></g>')
 
-    def swim(name, y0, amp, direction, start, dur):
-        # snapped to whole tiles, 10 steps a second; parked off-screen when not crossing
-        steps, kf = int(period * 10), []
-        for s in range(steps + 1):
-            t = s / steps * period
-            u = ((t - start) % period) / dur
-            if u <= 1:
-                x = -FW - 2 + u * (cols + FW + 4)
-                if direction < 0: x = cols - x - FW
-                y = y0 + amp * math.sin(2 * math.pi * u * 1.5) + 1.2 * math.sin(2 * math.pi * u * 4.0)
-            else:
-                x, y = -FW - 8, y0
-            kf.append(f'{s / steps * 100:.2f}%{{transform:translate({round(x) * cell}px,{round(y) * cell}px)}}')
-        css.append(f'.{name}{{animation:{name} {period}s step-end infinite}}@keyframes {name}{{{"".join(kf)}}}')
+        # a soft trail of bubbles from the mouth, released along the swim
+        for j in range(16):
+            t0 = rnd.uniform(0.03, 0.66)
+            x, y, sx = pos(t0)
+            mx, my = x + sx * half_w * 0.75 * depth, y - 6
+            life = rnd.uniform(2.6, 4.2) / period
+            a, b2 = t0 * 100, min(99.9, (t0 + life) * 100)
+            rise, drift = rnd.uniform(30, 70), rnd.uniform(-10, 10)
+            bn = f'{name}b{j}'
+            css.append(f'.{bn}{{opacity:0;animation:{bn} {period}s linear -{start}s infinite}}'
+                       f'@keyframes {bn}{{0%,{a:.2f}%{{opacity:0;transform:translate({mx:.0f}px,{my:.0f}px)}}'
+                       f'{a + .01:.2f}%{{opacity:.85;transform:translate({mx:.0f}px,{my:.0f}px)}}'
+                       f'{(a + b2) / 2:.2f}%{{transform:translate({mx + drift:.0f}px,{my - rise / 2:.0f}px)}}'
+                       f'{b2:.2f}%,100%{{opacity:0;transform:translate({mx - drift / 2:.0f}px,{my - rise:.0f}px)}}}}')
+            col = '#7fc8e0' if sp == 'bluefin' else rnd.choice([G3, G4])
+            body.append(f'<text class="{bn}" x="0" y="0" fill="{col}" style="font-size:{rnd.choice([8, 9, 11])}px">{rnd.choice("o°.o")}</text>')
 
-    swim('swimA', rows * 0.10, rows * 0.10, 1, 0.0, period * 0.62)
-    swim('swimB', rows * 0.36, rows * 0.08, -1, period * 0.5, period * 0.62)
-    for name, mirror, lag in (('swimA', False, 0), ('swimB', True, 0.6)):
-        inner = ''.join(f'<use href="#fish{k}" class="fin" style="animation-delay:-{(fin * (nframes - k) / nframes + lag) % fin:.3f}s"/>'
-                        for k in range(nframes))
-        flip = f' transform="translate({FW * cell},0) scale(-1,1)"' if mirror else ''
-        body.append(f'<g class="{name}"><g{flip}>{inner}</g></g>')
-
-    # bubbles and drifting specks: the water around them
-    for i in range(26):
+    # drifting specks in the water
+    for i in range(18):
         x, y0 = rnd.uniform(0, W), rnd.uniform(H * 0.3, H + 20)
-        rise, dur = rnd.uniform(60, 160), rnd.uniform(6, 13)
-        ch = rnd.choice('o°..·')
-        col = rnd.choice([G2, G3, G3, G4])
+        rise, dur = rnd.uniform(60, 160), rnd.uniform(7, 14)
         css.append(f'.b{i}{{animation:b{i} {dur:.1f}s linear -{rnd.uniform(0, dur):.1f}s infinite}}'
                    f'@keyframes b{i}{{0%{{transform:translate(0,0);opacity:0}}15%,70%{{opacity:1}}'
                    f'50%{{transform:translate({rnd.uniform(-8, 8):.0f}px,-{rise / 2:.0f}px)}}100%{{transform:translate(0,-{rise:.0f}px);opacity:0}}}}')
-        body.append(f'<text class="b{i}" x="{x:.0f}" y="{y0:.0f}" fill="{col}" style="font-size:{rnd.choice([9, 10, 12])}px">{html.escape(ch)}</text>')
+        body.append(f'<text class="b{i}" x="{x:.0f}" y="{y0:.0f}" fill="{rnd.choice([G2, G3, G3])}" style="font-size:{rnd.choice([9, 10])}px">{rnd.choice("..·°")}</text>')
 
     # readability: a soft dark pool behind each kept box (name, tagline, socials)
     body.append('<defs><radialGradient id="pool"><stop offset="0" stop-color="#090909" stop-opacity=".92"/>'
