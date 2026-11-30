@@ -77,3 +77,35 @@ no JavaScript. Everything moves with CSS keyframes, and the file has to stay sma
 There are two species, each with 16 frames, defined once in `<defs>` and drawn with
 `<use>`. The fish paths, bubbles and specks are all CSS keyframes. After the second pass the two species have 24 frames each (16 stroke and 8 coast).
 The whole `profile.svg` is about 0.66 MB, under the 1.5 MB ceiling.
+
+## Letter tiles and smoothing (third pass)
+
+This pass follows the owner's reference prompt and the clean-room audit of devault in
+`notes/AUDIT.md`.
+
+- **Cell grid.** Each frame is stored per cell as coverage (hits normalised by
+  `max(count, samples)`), a palette index and an eye flag.
+- **Shading.** The grid gets a 3×3 blur with weights 4/2/1. A softer copy (blurred twice
+  more) gives a normal from its gradient, lit from 128°, so the body reads round. The
+  result is a tone from 0 to 15.
+- **Glyphs.** The ramp is `:;+*xzXZ%#&@`, indexed by `pow(v, 1.5)`. A hash shimmer of
+  about ±0.7 steps is re-rolled every third frame, and the eye always gets `@`.
+- **Colour.** Tiles are tinted from a low colour into the fish colour by
+  `smoothstep(0.04, 0.5, tone/15)`, with a small specular lift at tones 14 and 15. Ink is
+  dark or light by Rec.709 luminance, two inks per palette entry so glyphs batch into few
+  runs. 4% of light tiles get an accent glyph. Cells too thin for a tile become `.',\``
+  fringe specks.
+- **Particles.** Each burst sheds wake glyphs (`~`, then `-`, then `.`) and bubbles (`.`,
+  then `o`, `O`, `°`). Every other burst also sends out a hash-speckled two-band ripple.
+  Each particle fades as `(1 − life)·smoothstep(0, .06, life)` (devault engine `:1133`).
+  The particles share keyframe tracks per fish and are shifted in time with
+  `animation-delay`.
+- **Motion.** The simulation runs at a fixed 60 Hz with 4 substeps. Every visual channel
+  (x, y, facing, pitch, effort) is smoothed exponentially with `min(1, dt·k)`, and
+  keyframes are baked at 7.5 per second.
+- **Eases.** The switch between stroke and coast frames uses `cubic-bezier(.625,.05,0,1)`.
+  Wake and ripple drift use `cubic-bezier(.32,.72,0,1)`, evaluated in Python.
+- **Reduced motion.** `prefers-reduced-motion` stops all animation and shows one still
+  fish per swimmer.
+- **Size.** `profile.svg` is about 1.08 MB. The frame sheet (48 frames) is about 0.7 MB of
+  that.

@@ -123,29 +123,31 @@ def _fish_frame(t, amp=1.0, droop=0.0, trail=0.0, flutter=1.0):
                         if test(x, y): c = cls
                     if c: hits[c] = hits.get(c, 0) + 1
             if hits:
-                cov = sum(hits.values()) / SS / SS
-                if cov >= 0.3:
-                    out[(cx, cy)] = (max(hits, key=hits.get), cov)
+                # coverage (normalised by the sample count), palette index, eye flag
+                n = sum(hits.values())
+                out[(cx, cy)] = (max(hits, key=hits.get), n / max(n, SS * SS), hits.get(EYE, 0) >= 0.35 * n)
     return out
 
 
-# Each species maps the shape classes to tile colours: fills, soft-edge fill, glyphs on top.
+# ── letter tiles ──────────────────────────────────────────────────────────────────────────
+# Each fish frame is a grid of cells holding coverage, palette index and an eye flag. The
+# grid is blurred (3x3, weights 4/2/1), a normal is taken from the gradient of a softer blur
+# and lit from LIGHT_DEG, giving a 0..15 tone per cell. Tiles are tinted from a low colour
+# into the fish colour by smoothstep(0.04, 0.5, tone/15); the glyph comes from a thin-to-thick
+# ramp by pow(v, 1.5), the eye always takes the thickest glyph, the ink is picked by Rec.709
+# luminance, and cells too thin for a tile become fringe specks. See notes/AUDIT.md.
+RAMP = ':;+*xzXZ%#&@'
+FRINGE = ".',`"
+LIGHT_DEG = 128          # light from the upper left
+DISC_GLIDE = (0.32, 0.72, 0.0, 1.0)     # glide out: fast, then a long settle
+MAIN_EASE = (0.625, 0.05, 0.0, 1.0)     # discrete changes: hold, then commit
+
 SPECIES = {
-    'goldfish': {
-        'fill': {WHITE: ['#ecebe4', '#e2e0d8', '#f3f2ec'], PEACH: ['#f0c39c', '#eab48a'],
-                 ORANGE: ['#ec6a2c', '#f07a36', '#e35f25'], DEEP: ['#d9521f', '#cf4a1b'], EYE: ['#111111']},
-        'edge': {WHITE: '#8e8d87', PEACH: '#9a7a62', ORANGE: '#9a4a26', DEEP: '#8a3f1e'},
-        'glyph': {ORANGE: ('%$XS#&', '#9c3a14'), DEEP: ('%$X#', '#8a2f10'), PEACH: ('%:+', '#c4855a')},
-        'specks': ['#e58fb5', '#8fcf9c', '#8fb2e5', '#c7a0e8', '#9a9a94'],
-    },
+    'goldfish': {WHITE: (238, 235, 226), PEACH: (241, 188, 146), ORANGE: (238, 104, 42), DEEP: (212, 78, 28),
+                 EYE: (16, 14, 14), 'low': (46, 34, 28), 'accent': [(229, 143, 181), (143, 207, 156), (143, 178, 229), (199, 160, 232)]},
     # a cobalt-and-ice fantail: reads cool against the warm pair and the near-black water
-    'bluefin': {
-        'fill': {WHITE: ['#bfeaf5', '#a9e1f0', '#d3f2f8'], PEACH: ['#4f8ff0', '#5c9cf4'],
-                 ORANGE: ['#2f63e6', '#3a6ff0', '#2657d6'], DEEP: ['#1d3fae', '#1a389c'], EYE: ['#0a0a14']},
-        'edge': {WHITE: '#4f7f8c', PEACH: '#2f5596', ORANGE: '#22408f', DEEP: '#172d70'},
-        'glyph': {ORANGE: ('%$XS#&', '#13286e'), DEEP: ('%$X#', '#0d1d55'), PEACH: ('%:+', '#24509e')},
-        'specks': ['#ffffff', '#7fe0e8', '#9fb8ff', '#e0f7ff'],
-    },
+    'bluefin': {WHITE: (190, 233, 245), PEACH: (84, 146, 242), ORANGE: (48, 100, 232), DEEP: (30, 64, 176),
+                EYE: (8, 10, 22), 'low': (14, 24, 46), 'accent': [(255, 255, 255), (127, 224, 232), (255, 214, 120)]},
 }
 
 
@@ -155,58 +157,150 @@ def _tile_rand(cx, cy, k):
     return v / 0xffffff
 
 
-def _render_fish(frame, cell, sp):
-    by_fill, glyphs = {}, {}
-    for (cx, cy), (cls, cov) in sorted(frame.items()):
+def _clamp(v, lo=0.0, hi=1.0):
+    return lo if v < lo else hi if v > hi else v
+
+
+def _smoothstep(a, b, x):
+    t = _clamp((x - a) / (b - a))
+    return t * t * (3 - 2 * t)
+
+
+def _bezier(p, x):
+    """CSS-style cubic-bezier(p) evaluated at progress x (solve for t, return y)."""
+    x1, y1, x2, y2 = p
+    lo, hi = 0.0, 1.0
+    for _ in range(30):
+        t = (lo + hi) / 2
+        bx = 3 * (1 - t) ** 2 * t * x1 + 3 * (1 - t) * t * t * x2 + t ** 3
+        if bx < x: lo = t
+        else: hi = t
+    t = (lo + hi) / 2
+    return 3 * (1 - t) ** 2 * t * y1 + 3 * (1 - t) * t * t * y2 + t ** 3
+
+
+def _blur(g):
+    H, W = len(g), len(g[0])
+    out = [[0.0] * W for _ in range(H)]
+    for y in range(H):
+        for x in range(W):
+            acc = 0.0
+            for dy in (-1, 0, 1):
+                yy = y + dy
+                if not 0 <= yy < H: continue
+                row = g[yy]
+                for dx in (-1, 0, 1):
+                    xx = x + dx
+                    if 0 <= xx < W:
+                        acc += row[xx] * (4 if dx == dy == 0 else 2 if dx == 0 or dy == 0 else 1)
+            out[y][x] = acc / 16
+    return out
+
+
+def _shade(frame, light_deg=LIGHT_DEG):
+    """frame {(x,y): (cls, cov, eye)} -> {(x,y): (cls, cov, eye, blurred, tone, v)}"""
+    C = [[0.0] * FW for _ in range(FH)]
+    for (x, y), (_, cov, _) in frame.items():
+        C[y][x] = cov
+    B = _blur(C)
+    S = _blur(_blur(B))                     # a softer copy: its gradient gives a rounded body
+    a = math.radians(light_deg)
+    lx, ly, lz = math.cos(a) * 0.6, -math.sin(a) * 0.6, 0.75
+    ln = math.sqrt(lx * lx + ly * ly + lz * lz); lx, ly, lz = lx / ln, ly / ln, lz / ln
+    out = {}
+    for y in range(FH):
+        for x in range(FW):
+            b = B[y][x]
+            if b < 0.05 and (x, y) not in frame: continue
+            gx = (S[y][min(FW - 1, x + 1)] - S[y][max(0, x - 1)]) * 3.2
+            gy = (S[min(FH - 1, y + 1)][x] - S[max(0, y - 1)][x]) * 3.2
+            nl = math.sqrt(gx * gx + gy * gy + 1)
+            lit = max(0.0, (-gx * lx - gy * ly + lz) / nl)
+            v = _clamp(b * (0.32 + 0.85 * lit))
+            cls, cov, eye = frame.get((x, y), (None, 0.0, False))
+            if cls is None:                 # a halo cell: borrow the nearest painted class
+                for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, -1), (1, -1), (-1, 1)):
+                    if (x + dx, y + dy) in frame:
+                        cls = frame[(x + dx, y + dy)][0]; break
+                if cls is None: continue
+            out[(x, y)] = (cls, cov, eye, b, round(15 * v), v)
+    return out
+
+
+def _hex(c):
+    return '#%02x%02x%02x' % tuple(max(0, min(255, round(v))) for v in c)
+
+
+def _mix(a, b, k):
+    return tuple(a[i] + (b[i] - a[i]) * k for i in range(3))
+
+
+def _tile_colours(sp, cls, tone):
+    base = sp[cls]
+    k = _smoothstep(0.04, 0.5, tone / 15)
+    col = _mix(sp['low'], base, k)
+    col = tuple(v * (0.66 + 0.34 * tone / 15) for v in col)
+    if tone >= 14 and cls != EYE: col = _mix(col, (255, 255, 255), 0.10 * (tone - 13))   # specular lift
+    lum = (0.2126 * col[0] + 0.7152 * col[1] + 0.0722 * col[2]) / 255       # Rec.709
+    # two inks per palette entry (dark on light tiles, light on dark), so glyphs batch into few runs
+    ink = tuple(v * 0.40 for v in base) if lum > 0.5 else _mix(base, (250, 248, 240), 0.6)
+    return _hex(col), _hex(ink)
+
+
+def _render_fish(frame, cell, sp, fi=0):
+    fills, glyphs = {}, {}
+    for (cx, cy), (cls, cov, eye, b, tone, v) in sorted(_shade(frame).items()):
         x, y = cx * cell, cy * cell
-        fills = sp['fill'][cls]
-        fill = fills[int(_tile_rand(cx, cy, 1) * len(fills)) % len(fills)]
-        if cov < 0.6 and cls != EYE:    # soft edge: a dimmer tile
-            fill = sp['edge'][cls]
-        by_fill.setdefault(fill, []).append(f'M{x} {y}h{cell - 1}v{cell - 1}h-{cell - 1}z')
-        ch, col, r = None, None, _tile_rand(cx, cy, 2)
-        if cls in sp['glyph'] and r < 0.85:
-            chars, col = sp['glyph'][cls]; ch = chars[int(_tile_rand(cx, cy, 3) * len(chars)) % len(chars)]
-        elif cls == WHITE and r < 0.07:
-            ch = '@#%*'[int(_tile_rand(cx, cy, 4) * 4) % 4]
-            col = sp['specks'][int(_tile_rand(cx, cy, 5) * len(sp['specks'])) % len(sp['specks'])]
-        if ch:
-            glyphs.setdefault((col, y), []).append((x, ch))
-    out = [f'<path fill="{f}" d="{"".join(d)}"/>' for f, d in by_fill.items()]
-    fs = cell * 0.95
+        if cov >= 0.3 or eye:
+            fill, ink = _tile_colours(sp, EYE if eye else cls, tone)
+            fills.setdefault(fill, []).append(f'M{x} {y}h{cell - 1}v{cell - 1}h-{cell - 1}z')
+            if eye:
+                ch, ink = RAMP[-1], '#4a4a4a'
+            else:
+                jit = (_tile_rand(cx, cy, 11 + fi // 3) - 0.5) * 1.4       # a little shimmer, re-rolled every 3rd frame
+                ch = RAMP[int(_clamp(round(v ** 1.5 * (len(RAMP) - 1) + jit), 0, len(RAMP) - 1))]
+                if cls == WHITE and _tile_rand(cx, cy, 7) < 0.04:            # accent specks
+                    acc = sp['accent']; ink = _hex(acc[int(_tile_rand(cx, cy, 8) * len(acc)) % len(acc)])
+            glyphs.setdefault((ink, y), []).append((x, ch))
+        elif b > 0.08:                     # fringe: too thin for a tile, a speck of the colour
+            col = _hex(_mix(sp['low'], sp[cls], 0.4 if v < 0.3 else 0.7))
+            glyphs.setdefault((col, y), []).append((x, FRINGE[int(_tile_rand(cx, cy, 5) * 4) % 4]))
+    out = [f'<path fill="{f}" d="{"".join(d)}"/>' for f, d in fills.items()]
     for (col, y), cells in glyphs.items():
-        xs = ' '.join(f'{x + cell * 0.2:.0f}' for x, _ in cells)
-        out.append(f'<text x="{xs}" y="{y + cell * 0.8:.1f}" fill="{col}" style="font-size:{fs:.1f}px">'
+        xs = ' '.join(f'{x + cell * 0.22:.0f}' for x, _ in cells)
+        out.append(f'<text x="{xs}" y="{y + cell * 0.8:.0f}" fill="{col}">'
                    f'{html.escape("".join(c for _, c in cells))}</text>')
     return ''.join(out)
 
 
-def _swim(waypoints, seed, thrust=95.0, drag=0.85, burst=(1.8, 3.2), coast=(1.2, 2.4), sink=5.0, dt=0.05):
-    """Integrate one journey through the water. Returns samples (t, x, y, facing, pitch, effort).
+# ── motion ────────────────────────────────────────────────────────────────────────────────
+def _swim(waypoints, seed, thrust=95.0, drag=0.85, burst=(1.8, 3.2), coast=(1.2, 2.4), sink=5.0, hz=60, sub=4):
+    """Integrate one journey through the water at a fixed 60 Hz with 4 substeps, then smooth
+    every visual value exponentially (v += (target - v) * min(1, dt * k)).
 
     Burst-and-coast: the fish beats for a few strokes, effort (and so thrust) ramps up, then it
     coasts: thrust stops, linear drag bleeds the speed off, and being slightly heavier than water
     it sinks a little until the next burst. Steering is a spring-damper on yaw, so a turn has
-    momentum: the body keeps sliding the old way while it rolls round, then settles."""
+    momentum: the body keeps sliding the old way while it rolls round, then settles.
+    Returns samples (t, x, y, facing, pitch, effort, mode) at 60 Hz."""
     rnd = random.Random(seed)
+    dt = 1.0 / (hz * sub)
     x, y = waypoints[0]
     yaw = 0.0 if waypoints[1][0] > x else math.pi
     vx, vy = 55 * math.cos(yaw), 0.0
     yawv, pitch, pitchv, effort = 0.0, 0.0, 0.0, 0.6
     mode, left = 'burst', rnd.uniform(*burst)
-    wi, t, out = 1, 0.0, []
+    wi, t, raw, step = 1, 0.0, [], 0
     while t < 90:
         tx, ty = waypoints[wi]
         dx, dy = tx - x, ty - y
         if math.hypot(dx, dy) < 70:
             if wi == len(waypoints) - 1: break
             wi += 1; continue
-        # yaw: underdamped spring toward the side the target is on (zeta ~0.7)
-        want = 0.0 if dx > 0 else math.pi
+        want = 0.0 if dx > 0 else math.pi                     # yaw: underdamped spring (zeta ~0.7)
         yawv += (2.4 * (want - yaw) - 2.2 * yawv) * dt
         yaw += yawv * dt
         facing = math.cos(yaw)
-        # burst / coast schedule; effort eases in over ~0.6 s and out over ~0.4 s
         left -= dt
         if left <= 0:
             mode = 'coast' if mode == 'burst' else 'burst'
@@ -214,18 +308,29 @@ def _swim(waypoints, seed, thrust=95.0, drag=0.85, burst=(1.8, 3.2), coast=(1.2,
         effort += ((1.0 if mode == 'burst' else 0.0) - effort) * dt / (0.6 if mode == 'burst' else 0.4)
         T = thrust * effort
         steer = max(-0.55, min(0.55, dy / 220))
-        ax = T * facing - drag * vx
-        ay = T * steer * 0.7 - drag * vy + sink * (1 - effort)      # heavier than water when idle
-        vx += ax * dt; vy += ay * dt
+        vx += (T * facing - drag * vx) * dt
+        vy += (T * steer * 0.7 - drag * vy + sink * (1 - effort)) * dt   # heavier than water when idle
         x += vx * dt; y += vy * dt
-        # body pitch follows the velocity, through its own damped spring
-        tp = math.atan2(vy, abs(vx) + 25)
-        tp = max(-0.32, min(0.32, tp))
+        tp = max(-0.32, min(0.32, math.atan2(vy, abs(vx) + 25)))         # pitch follows velocity, sprung
         pitchv += (9.0 * (tp - pitch) - 5.0 * pitchv) * dt
         pitch += pitchv * dt
-        out.append((t, x, y, facing, pitch, effort))
-        t += dt
+        if step % sub == 0:
+            raw.append((t, x, y, facing, pitch, effort, mode))
+        step += 1; t += dt
+    # exponential smoothing of every visual channel at 60 Hz
+    k = (14.0, 14.0, 10.0, 9.0, 6.0)
+    h = 1.0 / hz
+    sm, out = list(raw[0][1:6]), []
+    for t, *vals, mode in raw:
+        for i in range(5):
+            sm[i] += (vals[i] - sm[i]) * min(1.0, h * k[i])
+        out.append((t, *sm, mode))
     return out
+
+
+def _glide_track(n, dist, rise=0.0):
+    # n samples along the disc-glide ease: fast away, long soft settle
+    return [(_bezier(DISC_GLIDE, i / (n - 1)) * dist, _bezier(DISC_GLIDE, i / (n - 1)) * rise) for i in range(n)]
 
 
 def goldfish(W, H, keep=(), cell=10, seed=7):
@@ -234,12 +339,14 @@ def goldfish(W, H, keep=(), cell=10, seed=7):
     sets = {'s': [_fish_frame(k / NB, amp=1.15, trail=0.8, flutter=1.0) for k in range(NB)],
             'c': [_fish_frame(k / NC, amp=0.28, droop=1.0, flutter=0.45) for k in range(NC)]}
     css = [f'.stroke{{opacity:0;animation:stroke 1s step-end infinite}}@keyframes stroke{{0%{{opacity:1}}{100 / NB:.3f}%,100%{{opacity:0}}}}',
-           f'.coast{{opacity:0;animation:coast 1s step-end infinite}}@keyframes coast{{0%{{opacity:1}}{100 / NC:.3f}%,100%{{opacity:0}}}}']
+           f'.coast{{opacity:0;animation:coast 1s step-end infinite}}@keyframes coast{{0%{{opacity:1}}{100 / NC:.3f}%,100%{{opacity:0}}}}',
+           '.still{display:none}@media (prefers-reduced-motion:reduce){.still{display:inline}}',
+           f'.tl text{{font-size:{cell * 0.92:.1f}px;font-weight:600}}']
     body = ['<defs>']
     for name in ('goldfish', 'bluefin'):
         for key, frames in sets.items():
             for k, f in enumerate(frames):
-                body.append(f'<g id="{name}{key}{k}">{_render_fish(f, cell, SPECIES[name])}</g>')
+                body.append(f'<g id="{name}{key}{k}" class="tl">{_render_fish(f, cell, SPECIES[name], k)}</g>')
     body.append('</defs>')
 
     # the whole school sways with one slow current
@@ -258,60 +365,109 @@ def goldfish(W, H, keep=(), cell=10, seed=7):
     half_w, half_h = FW * cell / 2, FH * cell / 2
     for name, sp, wps, sd, depth, op, stroke, ripple, start, rest in FISH:
         sim = _swim(wps, sd)
+        made = set()
         period = round(sim[-1][0] + rest, 1)
-        step = max(1, round(0.2 / 0.05))                     # a keyframe every 0.2 s
-        kf, kfs = [], []
+        pc = lambda t: f'{_clamp(t / period) * 100:.3f}%'
+        delay = lambda t0: -((start - t0) % period)          # shifts a shared keyframe set to start at t0
+
+        # body path: 8 keyframes a second from the smoothed 60 Hz series, interpolated linearly
+        kf = []
         ph = rnd.uniform(0, 6.3)
-        for t, x, y, facing, pitch, eff in sim[::step] + [sim[-1]]:
-            pc = t / period * 100
+        for t, x, y, facing, pitch, eff, mode in sim[::8] + [sim[-1]]:
             bob = 2.5 * math.sin(2 * math.pi * t / 4.7 + ph)   # near-neutral buoyancy: a slow bob
-            sc = depth
-            kf.append(f'{pc:.2f}%{{transform:translate({x:.1f}px,{y + bob:.1f}px) rotate({math.degrees(pitch) * facing:.1f}deg) scale({facing * sc:.3f},{sc:.3f})}}')
-            on = max(0.0, min(1.0, (eff - 0.25) / 0.5))
-            kfs.append(f'{pc:.2f}%{{opacity:{on:.2f}}}')
+            kf.append(f'{pc(t)}{{transform:translate({x:.1f}px,{y + bob:.1f}px) rotate({math.degrees(pitch) * facing:.1f}deg) scale({facing * depth:.3f},{depth:.3f})}}')
         x, y = sim[-1][1], sim[-1][2]
         kf.append(f'100%{{transform:translate({x:.1f}px,{y:.1f}px) scale({sim[-1][3] * depth:.3f},{depth:.3f})}}')
         css.append(f'.{name}{{animation:{name} {period}s linear -{start}s infinite}}@keyframes {name}{{{"".join(kf)}}}')
-        css.append(f'.{name}e{{animation:{name}e {period}s linear -{start}s infinite}}@keyframes {name}e{{{"".join(kfs)}}}')
+
+        # stroke frames fade in over the coast frames at each burst/coast switch, on the main ease
+        switches = [(s_[0], s_[6]) for i, s_ in enumerate(sim[1:], 1) if s_[6] != sim[i - 1][6]]
+        on = lambda m: 1 if m == 'burst' else 0
+        ek = [f'0%{{opacity:{on(sim[0][6])}}}']
+        for ts, m in switches:
+            ek.append(f'{pc(ts)}{{opacity:{1 - on(m)};animation-timing-function:cubic-bezier({",".join(map(str, MAIN_EASE))})}}')
+            ek.append(f'{pc(ts + 0.55)}{{opacity:{on(m)}}}')
+        css.append(f'.{name}e{{animation:{name}e {period}s linear -{start}s infinite}}@keyframes {name}e{{{"".join(ek)}}}')
+
         strokes = ''.join(f'<use href="#{sp}s{k}" class="stroke" style="animation-duration:{stroke}s;'
                           f'animation-delay:-{stroke * ((NB - k) % NB) / NB:.3f}s"/>' for k in range(NB))
         ripples = ''.join(f'<use href="#{sp}c{k}" class="coast" style="animation-duration:{ripple}s;'
                           f'animation-delay:-{ripple * ((NC - k) % NC) / NC:.3f}s"/>' for k in range(NC))
-        # coasting frames sit underneath; the stroke frames fade in over them with effort
         body.append(f'<g class="{name}" opacity="{op}"><g transform="translate({-half_w},{-half_h})">'
                     f'<g>{ripples}</g><g class="{name}e">{strokes}</g></g></g>')
+        # reduced motion: one still fish where this one spends the middle of its swim
+        mid = sim[len(sim) // 2]
+        body.append(f'<g class="still" opacity="{op}" transform="translate({mid[1]:.0f},{mid[2]:.0f}) scale({(1 if mid[3] >= 0 else -1) * depth},{depth})">'
+                    f'<use href="#{sp}c0" transform="translate({-half_w},{-half_h})"/></g>')
 
-        # bubbles: let out at the mouth at the start of a burst, then they rise with buoyancy,
-        # speeding up toward a terminal rise rate and wobbling wider as they go
-        starts = [s_ for i, s_ in enumerate(sim[1:], 1) if s_[5] > 0.5 >= sim[i - 1][5]]
-        for j, (t0, x0, y0, facing, _, _) in enumerate(starts[:10]):
+        # shared one-shot particle tracks (each element shifts it to its own start with a delay)
+        def track(cls_, life, pts, windows):
+            # pts: [(dx, dy)] along life; windows: [(glyph class suffix, a, b)] life fractions where it shows
+            for suf, a, b in windows:
+                fr = []
+                n = len(pts)
+                for i, (dx, dy) in enumerate(pts):
+                    lf = i / (n - 1)
+                    al = (1 - lf) * _smoothstep(0, .06, lf) if a - 1e-9 <= lf <= b + 1e-9 else 0
+                    fr.append(f'{lf * life / period * 100:.3f}%{{opacity:{al:.2f};transform:translate({dx:.1f}px,{dy:.1f}px)}}')
+                fr.append(f'{min(100, life / period * 100 + .01):.3f}%,100%{{opacity:0}}')
+                css.append(f'.{cls_}{suf}{{opacity:0;animation:{cls_}{suf} {period}s linear infinite}}@keyframes {cls_}{suf}{{{"".join(fr)}}}')
+
+        # wake: glyphs shed at the tail while beating, '~' then '-' then '.' as they age
+        WAKE = [('0', '~', 0, .34), ('1', '-', .34, .67), ('2', '.', .67, 1)]
+        for sgn, tag in ((1, 'r'), (-1, 'l')):
+            pts = [(dx * -sgn, dy) for dx, dy in _glide_track(9, 34, 5)]
+            track(f'{name}w{tag}', 1.6, pts, [(s_, a, b) for s_, _, a, b in WAKE])
+        for i, (t, x, y, facing, pitch, eff, mode) in enumerate(sim):
+            if mode != 'burst' or i % 18 or eff < 0.55 or abs(facing) < 0.5: continue
+            tag = 'r' if facing > 0 else 'l'
+            tx, ty = x - facing * half_w * 0.95 * depth, y + rnd.uniform(-6, 6)
+            for s_, ch, _, _ in WAKE:
+                body.append(f'<text class="{name}w{tag}{s_}" x="{tx:.0f}" y="{ty:.0f}" fill="{G3}" '
+                            f'style="animation-delay:{delay(t):.2f}s;font-size:10px">{ch}</text>')
+
+        # bubbles: let out at the mouth as a burst starts; buoyancy speeds them toward a terminal
+        # rise while they wobble wider; '.' grows to 'o', 'O', then thins to '°' before it pops
+        BUB = [('0', '.', 0, .18), ('1', 'o', .18, .5), ('2', 'O', .5, .8), ('3', '°', .8, 1)]
+        for var in range(2):
+            life = 4.0
+            pts = []
+            for i in range(13):
+                tt = life * i / 12
+                pts.append(((1.5 + 3.5 * tt) * math.sin(tt * 5.2 + var * 2.1), -(70 * tt - 98 * (1 - math.exp(-tt / 1.4)))))
+            track(f'{name}b{var}', life, pts, [(s_, a, b) for s_, _, a, b in BUB])
+        bursts = [s_ for i, s_ in enumerate(sim[1:], 1) if s_[6] == 'burst' and sim[i - 1][6] != 'burst']
+        col = '#8fd0e6' if sp == 'bluefin' else G4
+        for j, (t, x, y, facing, *_r) in enumerate(bursts[:10]):
             for q in range(rnd.choice([1, 2, 2, 3])):
-                bt = t0 + q * rnd.uniform(0.15, 0.4)
-                mx, my = x0 + facing * half_w * 0.78 * depth, y0 - 4 * depth
-                life = rnd.uniform(3.2, 4.6)
-                pts, vyb, yy = [], 0.0, my
-                for k in range(9):
-                    tt = life * k / 8
-                    vyb = 70 * (1 - math.exp(-tt / 1.4))
-                    yy = my - (70 * tt - 70 * 1.4 * (1 - math.exp(-tt / 1.4)))
-                    xx = mx + (1.5 + 3.5 * tt) * math.sin(tt * 5.2 + q)
-                    pts.append(((bt + tt) / period * 100, xx, yy, 0 if k in (0, 8) else (0.9 if k < 6 else 0.5)))
-                if pts[-1][0] >= 100: continue
-                bn = f'{name}b{j}{q}'
-                frames_ = ''.join(f'{pc:.2f}%{{opacity:{o};transform:translate({xx:.1f}px,{yy:.1f}px)}}' for pc, xx, yy, o in pts)
-                css.append(f'.{bn}{{opacity:0;animation:{bn} {period}s linear -{start}s infinite}}'
-                           f'@keyframes {bn}{{0%{{opacity:0;transform:translate({pts[0][1]:.0f}px,{pts[0][2]:.0f}px)}}{frames_}100%{{opacity:0}}}}')
-                col = '#7fc8e0' if sp == 'bluefin' else rnd.choice([G3, G4])
-                body.append(f'<text class="{bn}" x="0" y="0" fill="{col}" style="font-size:{rnd.choice([8, 9, 11])}px">{rnd.choice("o°o.")}</text>')
+                mx, my = x + facing * half_w * 0.78 * depth, y - 4 * depth
+                var = rnd.randrange(2)
+                for s_, ch, _, _ in BUB:
+                    body.append(f'<text class="{name}b{var}{s_}" x="{mx:.0f}" y="{my:.0f}" fill="{col}" '
+                                f'style="animation-delay:{delay(t + q * 0.3):.2f}s;font-size:10px">{ch}</text>')
+
+            # a pressure ripple: two hash-speckled bands of glyphs expanding on the glide ease
+            if j % 2: continue
+            for band, (R, lag) in enumerate(((46, 0.0), (78, 0.2))):
+                for a_ in range(14):
+                    if _tile_rand(j, band * 31 + a_, 9) < 0.42: continue
+                    th = 2 * math.pi * a_ / 14
+                    cls_ = f'{name}r{band}{a_}'
+                    if cls_ not in made:
+                        made.add(cls_)
+                        pts = [(gx * math.cos(th), gx * math.sin(th) * 0.5) for gx, _ in _glide_track(9, R)]
+                        track(cls_, 1.8, pts, [('0', 0, 1)])
+                    body.append(f'<text class="{cls_}0" x="{x:.0f}" y="{y:.0f}" fill="{G3}" '
+                                f'style="animation-delay:{delay(t + lag):.2f}s;font-size:9px">{"·" if band else "."}</text>')
 
     # motes suspended in the water, rising slowly
     for i in range(18):
         x, y0 = rnd.uniform(0, W), rnd.uniform(H * 0.3, H + 20)
         rise, dur = rnd.uniform(60, 160), rnd.uniform(8, 15)
-        css.append(f'.b{i}{{animation:b{i} {dur:.1f}s linear -{rnd.uniform(0, dur):.1f}s infinite}}'
-                   f'@keyframes b{i}{{0%{{transform:translate(0,0);opacity:0}}15%,70%{{opacity:1}}'
+        css.append(f'.m{i}{{animation:m{i} {dur:.1f}s linear -{rnd.uniform(0, dur):.1f}s infinite}}'
+                   f'@keyframes m{i}{{0%{{transform:translate(0,0);opacity:0}}15%,70%{{opacity:1}}'
                    f'50%{{transform:translate({rnd.uniform(-8, 8):.0f}px,-{rise / 2:.0f}px)}}100%{{transform:translate(0,-{rise:.0f}px);opacity:0}}}}')
-        body.append(f'<text class="b{i}" x="{x:.0f}" y="{y0:.0f}" fill="{rnd.choice([G2, G3, G3])}" style="font-size:{rnd.choice([9, 10])}px">{rnd.choice("..·°")}</text>')
+        body.append(f'<text class="m{i}" x="{x:.0f}" y="{y0:.0f}" fill="{rnd.choice([G2, G3, G3])}" style="font-size:{rnd.choice([9, 10])}px">{rnd.choice("..·°")}</text>')
     body.append('</g>')
 
     # readability: a soft dark pool behind each kept box (name, tagline, socials)
