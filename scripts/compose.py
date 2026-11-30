@@ -15,12 +15,12 @@ TOP = 40          # title bar
 LABEL = 44        # section label strip
 
 CARDS = [
-    ('PULSE', "your machine's vitals, in pixels", 'macos · windows · linux'),
-    ('EXPLORER', 'open and convert any file, on-device', 'react · tauri v2 · web + desktop'),
-    ('SYNC', 'every server, on one screen', 'web app · invite only'),
-    ('TRACK', 'who shipped what, today', 'web app · private'),
-    ('CONNECT', 'your network, by device', 'desktop · private'),
-    ('STASH', 'floating notes, stashed locally', 'tauri 2 · rust · sqlite fts5'),
+    ('Pulse', "your machine's vitals, in pixels", 'macos · windows · linux'),
+    ('Explorer', 'open and convert any file, on-device', 'react · tauri v2 · web + desktop'),
+    ('Sync', 'every server, on one screen', 'web app · invite only'),
+    ('Track', 'who shipped what, today', 'web app · private'),
+    ('Connect', 'your network, by device', 'desktop · private'),
+    ('Stash', 'floating notes, stashed locally', 'tauri 2 · rust · sqlite fts5'),
 ]
 
 
@@ -121,7 +121,7 @@ def build(path, now, recent, releases, phase):
     H = y
     title = 'hyun — ~/itsnothyun — 120×80'
     svg = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H:.0f}" width="{W}" height="{H:.0f}" role="img" '
-           f'aria-label="Hyun: software engineer building the pulse ecosystem — whoami, projects and pulse of the day">',
+           f'aria-label="Hyun: software engineer building the Pulse ecosystem — whoami, projects and pulse of the day">',
            f'<style>text{{font-family:{FONT};white-space:pre}}'
            '.live{animation:live 2.4s ease-in-out infinite}@keyframes live{0%,100%{opacity:1}50%{opacity:.2}}'
            '@media (prefers-reduced-motion:reduce){*{animation:none!important}}</style>',

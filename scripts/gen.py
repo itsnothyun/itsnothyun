@@ -11,34 +11,35 @@ FONT = "ui-monospace,'SF Mono','Cascadia Mono',Menlo,Consolas,monospace"
 def grey(l):
     v = round(58 + (242-58)*l); return f'rgb({v},{v},{v-4})'
 
-def bitmap(text):
-    rows = 7; cols = []
+def bitmap(text, rows=None):
+    # capitals are 7 rows; lowercase glyphs carry 2 extra descender rows (g, p, y ...)
+    rows = rows or max(len(G.get(ch, G[' '])) for ch in text); cols = []
     for i, ch in enumerate(text):
-        g = G.get(ch, G[' '])[:7]
+        g = (G.get(ch, G[' ']) + [0]*rows)[:rows]
         for b in range(4, -1, -1):
             cols.append([(r >> b) & 1 for r in g])
-        if i < len(text)-1: cols.append([0]*7)
+        if i < len(text)-1: cols.append([0]*rows)
     return [[cols[x][y] for x in range(len(cols))] for y in range(rows)]
 
-def banner(path, word, lines, W=1200, CH=14, s=2, tag='', badge='', pad_top=None, pad_bot=None, type_first=True):
+def banner(path, word, lines, W=1200, CH=14, s=2, tag='', badge='', pad_top=None, pad_bot=None, type_first=True, rows=None):
     CW = CH/2
-    bm = bitmap(word); pw = len(bm[0])
+    bm = bitmap(word, rows); pw = len(bm[0]); R = len(bm)
     cols = int(W//CW)
     pad_top = (4 if tag else 2) if pad_top is None else pad_top
     pad_bot = 2 if pad_bot is None else pad_bot
     oy = pad_top; ox = (cols - pw*2*s)//2
     text_h = sum(sz + 12 for _, _, sz in lines)
-    H = int((oy + 7*s + 1)*CH + text_h + pad_bot*CH)
+    H = int((oy + R*s + 1)*CH + text_h + pad_bot*CH)
     rows = int(H//CH) + 1
     fs = round(CH*0.86*0.98, 2)
     lit = set()
-    for y in range(7):
+    for y in range(R):
         for x in range(pw):
             if bm[y][x]:
                 for dy in range(s):
                     for dx in range(2*s): lit.add((ox+x*2*s+dx, oy+y*s+dy))
-    clear = lambda x, y: ox-2 <= x < ox+pw*2*s+2 and oy-1 <= y < oy+7*s+1
-    text_top = (oy+7*s+1)*CH
+    clear = lambda x, y: ox-2 <= x < ox+pw*2*s+2 and oy-1 <= y < oy+R*s+1
+    text_top = (oy+R*s+1)*CH
     out = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" role="img" aria-label="{html.escape(word)}">',
            '<style>',
            f'text{{font-family:{FONT};font-size:{fs}px;white-space:pre}}',
@@ -80,7 +81,7 @@ def banner(path, word, lines, W=1200, CH=14, s=2, tag='', badge='', pad_top=None
         out.append('</g>')
     out.append('</g></g>')
     wm = []
-    for y in range(oy, oy+7*s):
+    for y in range(oy, oy+R*s):
         row = [' ']*cols
         for x in range(ox, ox+pw*2*s):
             if (x, y) in lit: row[x] = '@'
@@ -114,7 +115,7 @@ def banner(path, word, lines, W=1200, CH=14, s=2, tag='', badge='', pad_top=None
     open(path, 'w', encoding='utf8').write('\n'.join(out))
 
 def card(path, word, sub, meta):
-    banner(path, word, [(sub, MID, 15), (meta, DIM, 12)], W=600, CH=9, s=1, pad_top=3, pad_bot=2, type_first=False)
+    banner(path, word, [(sub, MID, 15), (meta, DIM, 12)], W=600, CH=9, s=1, pad_top=3, pad_bot=2, type_first=False, rows=9)  # fixed height so cards side by side line up
 
 def heartbeat(path, W=1200, H=100):
     mid = 56; pts = []; x = 0
@@ -150,15 +151,15 @@ if __name__ == '__main__':
                                      ('rust · swift · c# · typescript · react · tauri', DIM, 13)],
                tag='~/itsnothyun', badge='ONLINE')
         for slug, word, sub, meta in [
-            ('pulse', 'PULSE', "your machine's vitals, in pixels", 'macos · windows · linux'),
-            ('explorer', 'EXPLORER', 'open and convert any file, on-device', 'react · tauri v2 · web + desktop'),
-            ('stash', 'STASH', 'floating notes, stashed locally', 'tauri 2 · rust · sqlite fts5'),
-            ('sync', 'SYNC', 'every server, on one screen', 'web app · invite only'),
-            ('track', 'TRACK', 'who shipped what, today', 'web app · private'),
-            ('connect', 'CONNECT', 'your network, by device', 'desktop · private'),
+            ('pulse', 'Pulse', "your machine's vitals, in pixels", 'macos · windows · linux'),
+            ('explorer', 'Explorer', 'open and convert any file, on-device', 'react · tauri v2 · web + desktop'),
+            ('stash', 'Stash', 'floating notes, stashed locally', 'tauri 2 · rust · sqlite fts5'),
+            ('sync', 'Sync', 'every server, on one screen', 'web app · invite only'),
+            ('track', 'Track', 'who shipped what, today', 'web app · private'),
+            ('connect', 'Connect', 'your network, by device', 'desktop · private'),
         ]:
             card(os.path.join(OUT, f'card-{slug}.svg'), word, sub, meta)
     elif which == 'stash':
-        banner('stash-banner.svg', 'STASH', [('Capture it. Stash it. Find it instantly.', MID, 17),
+        banner('stash-banner.svg', 'Stash', [('Capture it. Stash it. Find it instantly.', MID, 17),
                                             ('local-first floating notes for macos and windows', DIM, 13)],
                CH=11, tag='STASH / DESKTOP', badge='v0.1.3')

@@ -50,7 +50,7 @@ compose.build(os.path.join(ROOT, 'assets', 'profile.svg'), now, recent, releases
 
 summary = '; '.join(f'{n} {c} commit{"s" * (c != 1)} this week' for n, _, c in recent if c) or 'a quiet week'
 block = ('<p align="center">\n  <img src="assets/profile.svg" width="100%" '
-         'alt="Hyun, software engineer building the pulse ecosystem: Pulse, Explorer, Sync, Track, Connect and Stash. '
+         'alt="Hyun, software engineer building the Pulse ecosystem: Pulse, Explorer, Sync, Track, Connect and Stash. '
          f'Pulse of the day, {now:%Y-%m-%d}: {summary}" />\n</p>')
 
 readme_path = os.path.join(ROOT, 'README.md')

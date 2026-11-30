@@ -46,11 +46,11 @@ def whoami(path, bare=False):
     row((0, 'HYUN', ON), (6, '·', OFF), (8, 'itsnothyun', MID), (56, '●', ON), (58, 'online', DIM))
     row((0, '', DIM))
     for key, val in [('role', 'software engineer'),
-                     ('builds', 'the pulse ecosystem · small, quiet, monochrome tools'),
+                     ('builds', 'the Pulse ecosystem · small, quiet, monochrome tools'),
                      ('stack', 'rust · swift · c# · python · typescript · react · tauri'),
                      ('rule', 'local-first. no telemetry. it should idle at a few percent cpu.')]:
         row((0, key, DIM), (10, val, ON if key == 'role' else MID))
-    window(path, 'whoami', rows, 'hyun: software engineer building the pulse ecosystem', loop=11.0, bare=bare)
+    window(path, 'whoami', rows, 'hyun: software engineer building the Pulse ecosystem', loop=11.0, bare=bare)
 
 
 def window(path, cmd, rows, label, loop=LOOP, bare=False):
