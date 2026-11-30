@@ -21,7 +21,8 @@ def bitmap(text, rows=None):
         if i < len(text)-1: cols.append([0]*rows)
     return [[cols[x][y] for x in range(len(cols))] for y in range(rows)]
 
-def banner(path, word, lines, W=1200, CH=14, s=2, tag='', badge='', pad_top=None, pad_bot=None, type_first=True, rows=None):
+def banner(path, word, lines, W=1200, CH=14, s=2, tag='', badge='', pad_top=None, pad_bot=None, type_first=True, rows=None, field=True, bg=True, halo=False):
+    # field=False: no ASCII drift, sweep or scan bar (compose puts a scene behind instead); bg=False: transparent
     CW = CH/2
     bm = bitmap(word, rows); pw = len(bm[0]); R = len(bm)
     cols = int(W//CW)
@@ -56,14 +57,14 @@ def banner(path, word, lines, W=1200, CH=14, s=2, tag='', badge='', pad_top=None
            '@keyframes live{0%,100%{opacity:1}50%{opacity:.2}}',
            '@media (prefers-reduced-motion:reduce){*{animation:none!important}.f0{opacity:1}}',
            '</style>',
-           f'<rect width="{W}" height="{H}" rx="14" fill="{BG}"/>',
+           *([f'<rect width="{W}" height="{H}" rx="14" fill="{BG}"/>'] if bg else []),
            '<defs><radialGradient id="m" cx="50%" cy="45%" r="60%"><stop offset="0" stop-color="#fff" stop-opacity="1"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>',
            f'<mask id="k"><rect width="{W}" height="{H}" fill="url(#m)"/></mask>',
            '<linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".045"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>',
            f'<clipPath id="c"><rect width="{W}" height="{H}" rx="14"/></clipPath></defs>',
            '<g clip-path="url(#c)">', '<g mask="url(#k)"><g class="f">']
     fcols = cols + 6
-    for p in range(3):
+    for p in range(3 if field else 0):
         out.append(f'<g class="f{p}">')
         for y in range(rows):
             if y*CH + CH > text_top - 4: break
@@ -88,9 +89,12 @@ def banner(path, word, lines, W=1200, CH=14, s=2, tag='', badge='', pad_top=None
         line = ''.join(row).rstrip()
         wm.append(f'<text x="0" y="{y*CH+CH*0.8:.1f}" textLength="{len(line)*CW:.1f}" lengthAdjust="spacingAndGlyphs">{html.escape(line)}</text>')
     x0, x1 = ox*CW, (ox+pw*2*s)*CW; band = max(60, (x1-x0)*0.16)
-    out.append(f'<clipPath id="sc"><rect y="0" width="{band:.0f}" height="{H}" x="{x0-band:.0f}"><animate attributeName="x" values="{x0-band:.0f};{x1:.0f};{x1:.0f}" keyTimes="0;0.6;1" dur="5s" repeatCount="indefinite"/></rect></clipPath>')
-    out.append(f'<g class="w" fill="{MID}">' + ''.join(wm) + '</g>')
-    out.append(f'<g fill="{ON_HI}" clip-path="url(#sc)">' + ''.join(wm) + '</g>')
+    if field: out.append(f'<clipPath id="sc"><rect y="0" width="{band:.0f}" height="{H}" x="{x0-band:.0f}"><animate attributeName="x" values="{x0-band:.0f};{x1:.0f};{x1:.0f}" keyTimes="0;0.6;1" dur="5s" repeatCount="indefinite"/></rect></clipPath>')
+    wm_halo = f' stroke="{BG}" stroke-width="3" stroke-linejoin="round" paint-order="stroke"' if halo else ''
+    out.append(f'<g{" class=\"w\"" if field else ""} fill="{MID if field else ON}"{wm_halo}>' + ''.join(wm) + '</g>')
+    if field: out.append(f'<g fill="{ON_HI}" clip-path="url(#sc)">' + ''.join(wm) + '</g>')
+    boxes = [(x0 - 4, oy * CH, x1 + 4, (oy + R * s) * CH)]   # word, then each text line: kept clear by scenes
+    hl = f' stroke="{BG}" stroke-width="4" stroke-linejoin="round" paint-order="stroke"' if halo else ''
     ty = text_top + 4
     for i, (txt, col, size) in enumerate(lines):
         ty += size
@@ -101,7 +105,9 @@ def banner(path, word, lines, W=1200, CH=14, s=2, tag='', badge='', pad_top=None
             out.append(f'<text x="{tx:.0f}" y="{ty}" fill="{col}" clip-path="url(#ty)" textLength="{tw:.0f}" style="font-size:{size}px">{html.escape(txt)}</text>')
             out.append(f'<rect class="cur" y="{ty-size+2}" width="{cw*0.9:.1f}" height="{size+1}" fill="{ON}" x="{tx:.0f}"><animate attributeName="x" values="{";".join(f"{tx+float(v):.0f}" for v in vals.split(";"))}" keyTimes="{kt}" dur="9s" calcMode="linear" repeatCount="indefinite"/></rect>')
         else:
-            out.append(f'<text x="{W/2}" y="{ty}" text-anchor="middle" fill="{col}" style="font-size:{size}px">{html.escape(txt)}</text>')
+            out.append(f'<text x="{W/2}" y="{ty}" text-anchor="middle" fill="{col}"{hl} style="font-size:{size}px">{html.escape(txt)}</text>')
+        tw = len(txt) * size * 0.6
+        boxes.append((W / 2 - tw / 2, ty - size, W / 2 + tw / 2, ty + 3))
         ty += 12
     if tag:
         out.append(f'<text x="28" y="34" fill="{DIM}" style="font-size:12px;letter-spacing:2px">{html.escape(tag)}</text>')
@@ -109,13 +115,16 @@ def banner(path, word, lines, W=1200, CH=14, s=2, tag='', badge='', pad_top=None
         bx = W - 28 - len(badge)*9.4 - 12
         out.append(f'<circle class="live" cx="{bx:.1f}" cy="29.5" r="3.5" fill="{ON}"/>')
         out.append(f'<text x="{W-28}" y="34" text-anchor="end" fill="{DIM}" style="font-size:12px;letter-spacing:2px">{html.escape(badge)}</text>')
-    out.append(f'<rect class="scan" x="0" y="0" width="{W}" height="60" fill="url(#s)"/>')
+    if field: out.append(f'<rect class="scan" x="0" y="0" width="{W}" height="60" fill="url(#s)"/>')
     out.append('</g>')
     out.append(f'<rect x=".5" y=".5" width="{W-1}" height="{H-1}" rx="13.5" fill="none" stroke="#303030"/></svg>')
     open(path, 'w', encoding='utf8').write('\n'.join(out))
+    return W, H, boxes
 
-def card(path, word, sub, meta):
-    banner(path, word, [(sub, MID, 15), (meta, DIM, 12)], W=600, CH=9, s=1, pad_top=3, pad_bot=3, type_first=False, rows=9)  # fixed height so cards side by side line up
+def card(path, word, sub, meta, field=True):
+    # fixed 9-row height so cards side by side line up
+    return banner(path, word, [(sub, MID, 15), (meta, DIM, 12)], W=600, CH=9, s=1, pad_top=3, pad_bot=3, type_first=False, rows=9,
+                  field=field, bg=field, halo=not field)
 
 def heartbeat(path, W=1200, H=100):
     mid = 56; pts = []; x = 0

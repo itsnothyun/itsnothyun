@@ -13,7 +13,7 @@ def meter(n, top, width=12):
     return '#' * filled, '.' * (width - filled)
 
 
-def render(path, now, recent, releases, phase, bare=False):
+def render(path, now, recent, releases, phase, bare=False, bg=True):
     """recent: [(name, pushed_date, commits_this_week)], releases: [(name, tag, date)]"""
     rows = []   # each row: list of (col, text, color)
 
@@ -34,10 +34,10 @@ def render(path, now, recent, releases, phase, bare=False):
         row((0, name, ON), (20, tag, MID), (35, date, DIM), *([(48, '● latest', MID)] if i == 0 else []))
     row((0, '', DIM))
     row((0, f'field phase {phase:03d}', DIM), (16, '·', OFF), (18, 'next beat in 24h', DIM))
-    window(path, 'pulse --today', rows, 'pulse of the day: recent activity and releases', bare=bare)
+    return window(path, 'pulse --today', rows, 'pulse of the day: recent activity and releases', bare=bare, bg=bg)
 
 
-def whoami(path, bare=False):
+def whoami(path, bare=False, bg=True):
     rows = []
 
     def row(*cells): rows.append(list(cells))
@@ -50,10 +50,10 @@ def whoami(path, bare=False):
                      ('stack', 'rust · swift · c# · python · typescript · react · tauri'),
                      ('rule', 'local-first. no telemetry. it should idle at a few percent cpu.')]:
         row((0, key, DIM), (10, val, ON if key == 'role' else MID))
-    window(path, 'whoami', rows, 'hyun: software engineer building the Pulse ecosystem', loop=11.0, bare=bare)
+    return window(path, 'whoami', rows, 'hyun: software engineer building the Pulse ecosystem', loop=11.0, bare=bare, bg=bg)
 
 
-def window(path, cmd, rows, label, loop=LOOP, bare=False):
+def window(path, cmd, rows, label, loop=LOOP, bare=False, bg=True):
     # bare: no title bar or frame, for embedding inside the profile panel
     W, PAD, TOP = 1200, 28, (0 if bare else 40)
     LOOP = loop
@@ -105,7 +105,7 @@ def window(path, cmd, rows, label, loop=LOOP, bare=False):
     svg = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H:.0f}" width="{W}" height="{H:.0f}" role="img" aria-label="{html.escape(label)}">',
            '<style>' + ''.join(css) + '</style>',
            f'<clipPath id="win"><rect width="{W}" height="{H:.0f}" rx="14"/></clipPath>',
-           f'<g clip-path="url(#win)"><rect width="{W}" height="{H:.0f}" fill="{BG}"/>',
+           f'<g clip-path="url(#win)">' + (f'<rect width="{W}" height="{H:.0f}" fill="{BG}"/>' if bg else ''),
            *([] if bare else [
                f'<rect width="{W}" height="{TOP}" fill="{BAR}"/><line x1="0" y1="{TOP}.5" x2="{W}" y2="{TOP}.5" stroke="{LINE}"/>',
                *[f'<circle cx="{24 + i*20}" cy="{TOP/2}" r="6" fill="none" stroke="{OFF}" stroke-width="1.5"/>' for i in range(3)],
@@ -113,6 +113,7 @@ def window(path, cmd, rows, label, loop=LOOP, bare=False):
            *body, '</g>',
            *([] if bare else [f'<rect x=".5" y=".5" width="{W-1}" height="{H-1:.0f}" rx="13.5" fill="none" stroke="{LINE}"/>']), '</svg>']
     open(path, 'w', encoding='utf8').write('\n'.join(svg))
+    return W, H
 
 
 if __name__ == '__main__':
