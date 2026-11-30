@@ -1,8 +1,12 @@
 # Audit: devault ASCII art generator (clean-room notes)
 
 The reference is the [devault ASCII art generator](https://devault.design/ascii-art-generator/)
-and its library item `#u-pa7qt6jf`, a 10 s "Letter tiles" video of goldfish (frames in
-`reference-goldfish-frames.png` and `reference-goldfish-detail.png`).
+and its library item `#u-pa7qt6jf`, a 10 s, 1920×1080 "Letter tiles" video. It shows two
+white fantail goldfish with orange head caps, black eyes and long fan tails with peach
+rays, swimming and turning across a black background. The video is made of square tiles
+separated by thin dark grid lines. The orange tiles carry dark `% $ X S #` glyphs, and a
+few white tiles carry pastel speckle glyphs. Frames were looked at during the study but
+are not kept in this repo.
 
 ## Method
 
