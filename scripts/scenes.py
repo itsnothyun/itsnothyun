@@ -56,8 +56,12 @@ def _in_poly(x, y, pts):
     return inside
 
 
-def _fish_frame(t):
+def _fish_frame(t, amp=1.0, droop=0.0, trail=0.0, flutter=1.0):
     """t in [0,1): one tail-beat. Returns {(cx, cy): (cls, coverage)}.
+
+    amp: body-wave effort (1 = full stroke, ~0.3 = gliding); droop: how far the soft fins
+    sag under gravity when not driven; trail: fins swept back and streamlined by the flow;
+    flutter: how hard the fin fringes ripple.
 
     Carangiform swimming: a travelling wave runs head to tail along the spine with a
     quadratic amplitude envelope (head almost still, tail swinging most); fins and the fan
@@ -68,29 +72,29 @@ def _fish_frame(t):
     root = (13.0, 12.0)
     rays = 11
     for i in range(rays):
-        a0 = math.radians(112 + i * (136 / (rays - 1)))
+        a0 = math.radians(180 + (112 + i * (136 / (rays - 1)) - 180) * (1 - 0.22 * trail))   # flow folds the fan
         ln = 11.0 + 2.2 * math.sin(i * 2.3) + 0.9 * math.sin(w - 1.2 + i * 0.9) - 2.0 * abs(i - rays / 2) / rays
         pts_l, pts_r, streak = [], [], []
         for s_ in range(9):
             f = s_ / 8
-            ang = a0 + 0.30 * f * math.sin(w - 1.5 - f * 2.6 + i * 0.35)   # lags the body wave
+            ang = a0 + 0.30 * flutter * f * math.sin(w - 1.5 - f * 2.6 + i * 0.35)   # lags the body wave
             r = f * ln
-            px, py = root[0] + r * math.cos(ang), root[1] - r * math.sin(ang)
+            px, py = root[0] + r * math.cos(ang), root[1] - r * math.sin(ang) + droop * 2.6 * f * f   # soft fringe sags
             hw = 0.35 + 0.8 * f ** 0.8 * (1 - 0.5 * f ** 4)   # widens, then frays at the fringe
             nx, ny = math.sin(ang), math.cos(ang)
             pts_l.append((px + nx * hw, py + ny * hw)); pts_r.append((px - nx * hw, py - ny * hw))
-            if s_: streak.append((root[0] + r * 0.8 * math.cos(ang), root[1] - r * 0.8 * math.sin(ang)))
+            if s_: streak.append((root[0] + r * 0.8 * math.cos(ang), root[1] - r * 0.8 * math.sin(ang) + droop * 1.7 * f * f))
         poly = pts_l + pts_r[::-1]
         shapes.append((WHITE, lambda x, y, p=poly: _in_poly(x, y, p)))
         shapes.append((PEACH, lambda x, y, s=streak: any((x - sx) ** 2 + (y - sy) ** 2 < 0.28 for sx, sy in s)))
     # dorsal fin, swaying at the tip a beat behind the body
-    tip = (16.0 + 1.4 * math.sin(w - 0.9), -0.2 + 0.4 * math.cos(w - 0.9))
+    tip = (16.0 - 1.6 * trail + 1.4 * flutter * math.sin(w - 0.9), -0.2 + 1.6 * droop + 0.4 * math.cos(w - 0.9))
     dors = [(14.0, 8.0), (14.6, 3.0), tip, (19.5, 2.4 + 0.5 * math.sin(w - .5)), (22.0, 7.5)]
     shapes.append((WHITE, lambda x, y: _in_poly(x, y, dors)))
     shapes.append((PEACH, lambda x, y: _in_poly(x, y, dors) and y < 5.0))
     # lower fins, two lobes trailing and swinging out of phase
     for bx, ln, ph in ((15.5, 7.5, -1.1), (21.0, 5.5, 0.6)):
-        sw = 1.6 * math.sin(w + ph)
+        sw = 1.6 * flutter * math.sin(w + ph) - 1.4 * trail
         lobe = [(bx - 1.2, 15.0), (bx + 1.4, 15.0), (bx + 0.2 + sw * .6, 15.0 + ln * .55),
                 (bx + 0.6 + sw, 15.0 + ln), (bx - 0.9 + sw * 1.2, 15.0 + ln - 0.4), (bx - 1.0 + sw * .5, 15.0 + ln * .5)]
         shapes.append((WHITE, lambda x, y, p=lobe: _in_poly(x, y, p)))
@@ -104,7 +108,7 @@ def _fish_frame(t):
 
     def wave(x):
         s_ = min(1.25, max(0.0, (27.5 - x) / 27.5))          # 0 at the snout, 1 at the tail tip
-        return (0.08 + 0.35 * s_ + 1.25 * s_ * s_) * math.sin(w - 2 * math.pi * 0.85 * s_)
+        return amp * (0.08 + 0.35 * s_ + 1.25 * s_ * s_) * math.sin(w - 2 * math.pi * 0.85 * s_)
 
     out, SS = {}, 4
     for cx in range(FW):
@@ -177,111 +181,138 @@ def _render_fish(frame, cell, sp):
     return ''.join(out)
 
 
-def _smooth(u):
-    return u * u * (3 - 2 * u)
+def _swim(waypoints, seed, thrust=95.0, drag=0.85, burst=(1.8, 3.2), coast=(1.2, 2.4), sink=5.0, dt=0.05):
+    """Integrate one journey through the water. Returns samples (t, x, y, facing, pitch, effort).
 
-
-def _crossing(W, H, y0, y1, arc, wob, direction, frac, speedwob=0.18):
-    """A pass across the water: eased in and out, arcing from y0 to y1 with a slow wobble.
-    Returns pos(t) for t in [0,1) of the fish's own period; after frac it rests off-screen."""
-    span = W + 2 * FW * 10 * 0.6
-
-    def pos(t):
-        if t > frac:
-            u = 1.0
-        else:
-            u = t / frac
-            u = u + speedwob * math.sin(2 * math.pi * u) / (2 * math.pi)   # surges and glides
-        x = -span / 2 + u * span + W / 2
-        if direction < 0: x = W - x
-        y = y0 + (y1 - y0) * _smooth(u) - arc * math.sin(math.pi * u) + wob * math.sin(2 * math.pi * u * 2.0)
-        return x, y, (1 if direction > 0 else -1)
-    return pos
-
-
-def _uturn(W, H, frac=0.78):
-    """Swims in from the left low, slows into a banked U-turn at ~70% across, glides back out
-    along the top. The turn is a horizontal squash through zero, read as the body rolling."""
-    span = W * 0.72 + FW * 10 * 0.6
-
-    def pos(t):
-        if t > frac: t = frac
-        u = t / frac
-        if u < 0.42:                      # outbound, easing down into the turn
-            v = _smooth(u / 0.42)
-            x = -FW * 6 + v * span; y = H * 0.66 - 18 * math.sin(math.pi * v); sx = 1
-        elif u < 0.58:                    # the turn: arc upward while the body rolls over
-            v = (u - 0.42) / 0.16
-            a = math.pi * v
-            x = -FW * 6 + span + 46 * math.sin(a); y = H * 0.66 - (H * 0.36) * (1 - math.cos(a)) / 2
-            sx = math.cos(a)
-        else:                             # homeward along the top, picking up speed
-            v = (u - 0.58) / 0.42
-            v = v * v * (2 - v) if v < 1 else 1
-            x = -FW * 6 + span - v * (span + FW * 8); y = H * 0.30 + 14 * math.sin(math.pi * v * 1.5); sx = -1
-        return x, y, sx
-    return pos
-
-
-def goldfish(W, H, keep=(), cell=10, nframes=16, seed=7):
+    Burst-and-coast: the fish beats for a few strokes, effort (and so thrust) ramps up, then it
+    coasts: thrust stops, linear drag bleeds the speed off, and being slightly heavier than water
+    it sinks a little until the next burst. Steering is a spring-damper on yaw, so a turn has
+    momentum: the body keeps sliding the old way while it rolls round, then settles."""
     rnd = random.Random(seed)
-    frames = [_fish_frame(k / nframes) for k in range(nframes)]
-    css = [f'.fin{{opacity:0;animation:fin 1s step-end infinite}}@keyframes fin{{0%{{opacity:1}}{100 / nframes:.3f}%,100%{{opacity:0}}}}']
+    x, y = waypoints[0]
+    yaw = 0.0 if waypoints[1][0] > x else math.pi
+    vx, vy = 55 * math.cos(yaw), 0.0
+    yawv, pitch, pitchv, effort = 0.0, 0.0, 0.0, 0.6
+    mode, left = 'burst', rnd.uniform(*burst)
+    wi, t, out = 1, 0.0, []
+    while t < 90:
+        tx, ty = waypoints[wi]
+        dx, dy = tx - x, ty - y
+        if math.hypot(dx, dy) < 70:
+            if wi == len(waypoints) - 1: break
+            wi += 1; continue
+        # yaw: underdamped spring toward the side the target is on (zeta ~0.7)
+        want = 0.0 if dx > 0 else math.pi
+        yawv += (2.4 * (want - yaw) - 2.2 * yawv) * dt
+        yaw += yawv * dt
+        facing = math.cos(yaw)
+        # burst / coast schedule; effort eases in over ~0.6 s and out over ~0.4 s
+        left -= dt
+        if left <= 0:
+            mode = 'coast' if mode == 'burst' else 'burst'
+            left = rnd.uniform(*(coast if mode == 'coast' else burst))
+        effort += ((1.0 if mode == 'burst' else 0.0) - effort) * dt / (0.6 if mode == 'burst' else 0.4)
+        T = thrust * effort
+        steer = max(-0.55, min(0.55, dy / 220))
+        ax = T * facing - drag * vx
+        ay = T * steer * 0.7 - drag * vy + sink * (1 - effort)      # heavier than water when idle
+        vx += ax * dt; vy += ay * dt
+        x += vx * dt; y += vy * dt
+        # body pitch follows the velocity, through its own damped spring
+        tp = math.atan2(vy, abs(vx) + 25)
+        tp = max(-0.32, min(0.32, tp))
+        pitchv += (9.0 * (tp - pitch) - 5.0 * pitchv) * dt
+        pitch += pitchv * dt
+        out.append((t, x, y, facing, pitch, effort))
+        t += dt
+    return out
+
+
+def goldfish(W, H, keep=(), cell=10, seed=7):
+    rnd = random.Random(seed)
+    NB, NC = 16, 8                       # frames per stroke while bursting / per ripple while coasting
+    sets = {'s': [_fish_frame(k / NB, amp=1.15, trail=0.8, flutter=1.0) for k in range(NB)],
+            'c': [_fish_frame(k / NC, amp=0.28, droop=1.0, flutter=0.45) for k in range(NC)]}
+    css = [f'.stroke{{opacity:0;animation:stroke 1s step-end infinite}}@keyframes stroke{{0%{{opacity:1}}{100 / NB:.3f}%,100%{{opacity:0}}}}',
+           f'.coast{{opacity:0;animation:coast 1s step-end infinite}}@keyframes coast{{0%{{opacity:1}}{100 / NC:.3f}%,100%{{opacity:0}}}}']
     body = ['<defs>']
     for name in ('goldfish', 'bluefin'):
-        for k, f in enumerate(frames):
-            body.append(f'<g id="{name}{k}">{_render_fish(f, cell, SPECIES[name])}</g>')
+        for key, frames in sets.items():
+            for k, f in enumerate(frames):
+                body.append(f'<g id="{name}{key}{k}">{_render_fish(f, cell, SPECIES[name])}</g>')
     body.append('</defs>')
 
-    # (name, species, path, period s, tail-beat s, depth scale, opacity, start offset s)
+    # the whole school sways with one slow current
+    css.append('.cur{animation:cur 13s ease-in-out infinite}'
+               '@keyframes cur{0%,100%{transform:translate(0,0)}30%{transform:translate(7px,-2px)}'
+               '55%{transform:translate(2px,2px)}80%{transform:translate(-6px,-1px)}}')
+    body.append('<g class="cur">')
+
+    off = FW * cell
+    # (name, species, waypoints, seed, depth, opacity, stroke s, ripple s, start offset s, rest s)
     FISH = [
-        ('fa', 'goldfish', _crossing(W, H, H * .28, H * .42, 26, 10, 1, .62), 30.0, 1.15, 1.00, 1.0, 0.0),
-        ('fb', 'goldfish', _crossing(W, H, H * .70, H * .55, -18, 8, -1, .70), 37.0, 1.45, 0.80, .78, 14.0),
-        ('fc', 'bluefin', _uturn(W, H), 43.0, 0.95, 0.88, 1.0, 6.0),
+        ('fa', 'goldfish', [(-off, H * .30), (W * .30, H * .22), (W * .62, H * .42), (W + off, H * .30)], 11, 1.00, 1.0, 0.95, 2.6, 0.0, 6),
+        ('fb', 'goldfish', [(W + off, H * .72), (W * .66, H * .62), (W * .30, H * .74), (-off, H * .58)], 23, 0.80, .78, 1.15, 3.0, 17.0, 9),
+        ('fc', 'bluefin', [(-off, H * .64), (W * .55, H * .66), (W * .80, H * .52), (W * .50, H * .26), (-off, H * .30)], 5, 0.88, 1.0, 0.85, 2.3, 8.0, 7),
     ]
     half_w, half_h = FW * cell / 2, FH * cell / 2
-    for name, sp, pos, period, beat, depth, op, start in FISH:
-        n, kf = int(period * 4), []        # four keyframes a second; the browser interpolates between
-        prev = pos(0)
-        for i in range(n + 1):
-            t = i / n
-            x, y, sx = pos(t)
-            nx, ny, _ = pos(min(1, t + 1 / n))
-            dx, dy = (nx - x), (ny - y)
-            head = 0.0 if abs(dx) < 1e-6 else math.degrees(math.atan2(dy, abs(dx)))
-            head = max(-16, min(16, head)) * (1 if sx >= 0 else -1)
-            sc = depth * (1 + 0.04 * math.sin(2 * math.pi * t * 2))   # breathes slightly in depth
-            kf.append(f'{t * 100:.2f}%{{transform:translate({x:.1f}px,{y:.1f}px) rotate({head:.1f}deg) scale({sx * sc:.3f},{sc:.3f})}}')
+    for name, sp, wps, sd, depth, op, stroke, ripple, start, rest in FISH:
+        sim = _swim(wps, sd)
+        period = round(sim[-1][0] + rest, 1)
+        step = max(1, round(0.2 / 0.05))                     # a keyframe every 0.2 s
+        kf, kfs = [], []
+        ph = rnd.uniform(0, 6.3)
+        for t, x, y, facing, pitch, eff in sim[::step] + [sim[-1]]:
+            pc = t / period * 100
+            bob = 2.5 * math.sin(2 * math.pi * t / 4.7 + ph)   # near-neutral buoyancy: a slow bob
+            sc = depth
+            kf.append(f'{pc:.2f}%{{transform:translate({x:.1f}px,{y + bob:.1f}px) rotate({math.degrees(pitch) * facing:.1f}deg) scale({facing * sc:.3f},{sc:.3f})}}')
+            on = max(0.0, min(1.0, (eff - 0.25) / 0.5))
+            kfs.append(f'{pc:.2f}%{{opacity:{on:.2f}}}')
+        x, y = sim[-1][1], sim[-1][2]
+        kf.append(f'100%{{transform:translate({x:.1f}px,{y:.1f}px) scale({sim[-1][3] * depth:.3f},{depth:.3f})}}')
         css.append(f'.{name}{{animation:{name} {period}s linear -{start}s infinite}}@keyframes {name}{{{"".join(kf)}}}')
-        uses = ''.join(f'<use href="#{sp}{k}" class="fin" style="animation-duration:{beat}s;'
-                       f'animation-delay:-{beat * ((nframes - k) % nframes) / nframes:.3f}s"/>' for k in range(nframes))
-        body.append(f'<g class="{name}" opacity="{op}"><g transform="translate({-half_w},{-half_h})">{uses}</g></g>')
+        css.append(f'.{name}e{{animation:{name}e {period}s linear -{start}s infinite}}@keyframes {name}e{{{"".join(kfs)}}}')
+        strokes = ''.join(f'<use href="#{sp}s{k}" class="stroke" style="animation-duration:{stroke}s;'
+                          f'animation-delay:-{stroke * ((NB - k) % NB) / NB:.3f}s"/>' for k in range(NB))
+        ripples = ''.join(f'<use href="#{sp}c{k}" class="coast" style="animation-duration:{ripple}s;'
+                          f'animation-delay:-{ripple * ((NC - k) % NC) / NC:.3f}s"/>' for k in range(NC))
+        # coasting frames sit underneath; the stroke frames fade in over them with effort
+        body.append(f'<g class="{name}" opacity="{op}"><g transform="translate({-half_w},{-half_h})">'
+                    f'<g>{ripples}</g><g class="{name}e">{strokes}</g></g></g>')
 
-        # a soft trail of bubbles from the mouth, released along the swim
-        for j in range(16):
-            t0 = rnd.uniform(0.03, 0.66)
-            x, y, sx = pos(t0)
-            mx, my = x + sx * half_w * 0.75 * depth, y - 6
-            life = rnd.uniform(2.6, 4.2) / period
-            a, b2 = t0 * 100, min(99.9, (t0 + life) * 100)
-            rise, drift = rnd.uniform(30, 70), rnd.uniform(-10, 10)
-            bn = f'{name}b{j}'
-            css.append(f'.{bn}{{opacity:0;animation:{bn} {period}s linear -{start}s infinite}}'
-                       f'@keyframes {bn}{{0%,{a:.2f}%{{opacity:0;transform:translate({mx:.0f}px,{my:.0f}px)}}'
-                       f'{a + .01:.2f}%{{opacity:.85;transform:translate({mx:.0f}px,{my:.0f}px)}}'
-                       f'{(a + b2) / 2:.2f}%{{transform:translate({mx + drift:.0f}px,{my - rise / 2:.0f}px)}}'
-                       f'{b2:.2f}%,100%{{opacity:0;transform:translate({mx - drift / 2:.0f}px,{my - rise:.0f}px)}}}}')
-            col = '#7fc8e0' if sp == 'bluefin' else rnd.choice([G3, G4])
-            body.append(f'<text class="{bn}" x="0" y="0" fill="{col}" style="font-size:{rnd.choice([8, 9, 11])}px">{rnd.choice("o°.o")}</text>')
+        # bubbles: let out at the mouth at the start of a burst, then they rise with buoyancy,
+        # speeding up toward a terminal rise rate and wobbling wider as they go
+        starts = [s_ for i, s_ in enumerate(sim[1:], 1) if s_[5] > 0.5 >= sim[i - 1][5]]
+        for j, (t0, x0, y0, facing, _, _) in enumerate(starts[:10]):
+            for q in range(rnd.choice([1, 2, 2, 3])):
+                bt = t0 + q * rnd.uniform(0.15, 0.4)
+                mx, my = x0 + facing * half_w * 0.78 * depth, y0 - 4 * depth
+                life = rnd.uniform(3.2, 4.6)
+                pts, vyb, yy = [], 0.0, my
+                for k in range(9):
+                    tt = life * k / 8
+                    vyb = 70 * (1 - math.exp(-tt / 1.4))
+                    yy = my - (70 * tt - 70 * 1.4 * (1 - math.exp(-tt / 1.4)))
+                    xx = mx + (1.5 + 3.5 * tt) * math.sin(tt * 5.2 + q)
+                    pts.append(((bt + tt) / period * 100, xx, yy, 0 if k in (0, 8) else (0.9 if k < 6 else 0.5)))
+                if pts[-1][0] >= 100: continue
+                bn = f'{name}b{j}{q}'
+                frames_ = ''.join(f'{pc:.2f}%{{opacity:{o};transform:translate({xx:.1f}px,{yy:.1f}px)}}' for pc, xx, yy, o in pts)
+                css.append(f'.{bn}{{opacity:0;animation:{bn} {period}s linear -{start}s infinite}}'
+                           f'@keyframes {bn}{{0%{{opacity:0;transform:translate({pts[0][1]:.0f}px,{pts[0][2]:.0f}px)}}{frames_}100%{{opacity:0}}}}')
+                col = '#7fc8e0' if sp == 'bluefin' else rnd.choice([G3, G4])
+                body.append(f'<text class="{bn}" x="0" y="0" fill="{col}" style="font-size:{rnd.choice([8, 9, 11])}px">{rnd.choice("o°o.")}</text>')
 
-    # drifting specks in the water
+    # motes suspended in the water, rising slowly
     for i in range(18):
         x, y0 = rnd.uniform(0, W), rnd.uniform(H * 0.3, H + 20)
-        rise, dur = rnd.uniform(60, 160), rnd.uniform(7, 14)
+        rise, dur = rnd.uniform(60, 160), rnd.uniform(8, 15)
         css.append(f'.b{i}{{animation:b{i} {dur:.1f}s linear -{rnd.uniform(0, dur):.1f}s infinite}}'
                    f'@keyframes b{i}{{0%{{transform:translate(0,0);opacity:0}}15%,70%{{opacity:1}}'
                    f'50%{{transform:translate({rnd.uniform(-8, 8):.0f}px,-{rise / 2:.0f}px)}}100%{{transform:translate(0,-{rise:.0f}px);opacity:0}}}}')
         body.append(f'<text class="b{i}" x="{x:.0f}" y="{y0:.0f}" fill="{rnd.choice([G2, G3, G3])}" style="font-size:{rnd.choice([9, 10])}px">{rnd.choice("..·°")}</text>')
+    body.append('</g>')
 
     # readability: a soft dark pool behind each kept box (name, tagline, socials)
     body.append('<defs><radialGradient id="pool"><stop offset="0" stop-color="#090909" stop-opacity=".92"/>'
