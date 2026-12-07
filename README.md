@@ -1,6 +1,6 @@
 <!-- pulse:start -->
 <p align="center">
-  <img src="assets/profile-52aa08222e.svg" width="100%" alt="Hyun, software engineer building the Pulse ecosystem: Pulse, Explorer, Sync, Track, Connect and Stash. Email prexcaangay@gmail.com, Instagram and Threads @prxcyng. Pulse of the day, 2026-12-06: Tone 2 commits this week; Grain 3 commits this week; Sumi 1 commit this week; Pulse-Edits 2 commits this week" />
+  <img src="assets/profile-3dd87e7398.svg" width="100%" alt="Hyun, software engineer building the Pulse ecosystem: Pulse, Explorer, Sync, Track, Connect and Stash. Email prexcaangay@gmail.com, Instagram and Threads @prxcyng. Pulse of the day, 2026-12-07: Pulse 2 commits this week; Tone 1 commit this week; Grain 1 commit this week; Sumi 1 commit this week" />
 </p>
 <!-- pulse:end -->
 
