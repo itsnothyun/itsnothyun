@@ -1,6 +1,6 @@
 <!-- pulse:start -->
 <p align="center">
-  <img src="assets/profile-b27e31b980.svg" width="100%" alt="Hyun, software engineer building the Pulse ecosystem: Pulse, Explorer, Sync, Track, Connect and Stash. Email prexcaangay@gmail.com, Instagram and Threads @prxcyng. Pulse of the day, 2026-12-26: a quiet week" />
+  <img src="assets/profile-4d04ccd1c8.svg" width="100%" alt="Hyun, software engineer building the Pulse ecosystem: Pulse, Explorer, Sync, Track, Connect and Stash. Email prexcaangay@gmail.com, Instagram and Threads @prxcyng. Pulse of the day, 2026-12-27: a quiet week" />
 </p>
 <!-- pulse:end -->
 
